@@ -668,15 +668,11 @@ public class HoplitePlugin extends JavaPlugin {
     }
 
     public QuestManager.Progress getQuestProgress(UUID player, QuestManager.Quest quest) throws SQLException {
-        LocalDate today = LocalDate.now(ZoneOffset.UTC);
         if (playerDatabase != null) {
-            return playerDatabase.getQuestProgress(player, quest.getId(), today);
+            return playerDatabase.getQuestProgress(player, quest.getId());
         }
 
         String path = "players." + player + "." + quest.getId();
-        if (!today.toString().equals(questsYaml.getString(path + ".date"))) {
-            return new QuestManager.Progress(0, false, false, 0);
-        }
         int progress = questsYaml.getInt(path + ".progress", 0);
         return new QuestManager.Progress(progress, questsYaml.getBoolean(path + ".completed"), false, 0);
     }
@@ -690,32 +686,30 @@ public class HoplitePlugin extends JavaPlugin {
                 updated = playerDatabase.advanceQuest(player, quest.getId(), LocalDate.now(ZoneOffset.UTC),
                         increment, quest.getGoal(), quest.getReward());
             } catch (SQLException exception) {
-                logDatabaseOperationFailure("update daily quest progress", exception);
+                logDatabaseOperationFailure("update quest progress", exception);
                 Player onlinePlayer = Bukkit.getPlayer(player);
                 if (onlinePlayer != null) onlinePlayer.sendMessage("§cYour quest progress could not be saved.");
                 return;
             }
             if (updated.isNewlyCompleted()) coins.put(player, updated.getCoinBalance());
         } else {
-            LocalDate today = LocalDate.now(ZoneOffset.UTC);
             String path = "players." + player + "." + quest.getId();
             String previousDate = questsYaml.getString(path + ".date");
             int previousProgress = questsYaml.getInt(path + ".progress", 0);
             boolean previousCompleted = questsYaml.getBoolean(path + ".completed", false);
-            int currentProgress = today.toString().equals(previousDate) ? previousProgress : 0;
-            boolean currentCompleted = today.toString().equals(previousDate) && previousCompleted;
+            int currentProgress = previousProgress;
+            boolean currentCompleted = previousCompleted;
             if (currentCompleted) return;
 
             int progress = Math.min(quest.getGoal(), currentProgress + increment);
             boolean completed = progress >= quest.getGoal();
-            questsYaml.set(path + ".date", today.toString());
             questsYaml.set(path + ".progress", progress);
             questsYaml.set(path + ".completed", completed);
             try {
                 questsYaml.save(questsFile);
             } catch (IOException exception) {
                 restoreQuestProgress(path, previousDate, previousProgress, previousCompleted);
-                getLogger().log(java.util.logging.Level.SEVERE, "Could not save daily quest progress.", exception);
+                getLogger().log(java.util.logging.Level.SEVERE, "Could not save quest progress.", exception);
                 Player onlinePlayer = Bukkit.getPlayer(player);
                 if (onlinePlayer != null) onlinePlayer.sendMessage("§cYour quest progress could not be saved.");
                 return;
@@ -733,7 +727,7 @@ public class HoplitePlugin extends JavaPlugin {
         if (updated.isNewlyCompleted()) {
             Player onlinePlayer = Bukkit.getPlayer(player);
             if (onlinePlayer != null) {
-                onlinePlayer.sendMessage("§aDaily quest completed: §f" + quest.getDescription()
+                onlinePlayer.sendMessage("§aQuest completed: §f" + quest.getDescription()
                         + " §7(+" + quest.getReward() + " coins)");
             }
         }
@@ -750,7 +744,7 @@ public class HoplitePlugin extends JavaPlugin {
         try {
             questsYaml.save(questsFile);
         } catch (IOException exception) {
-            getLogger().log(java.util.logging.Level.SEVERE, "Could not roll back daily quest progress.", exception);
+            getLogger().log(java.util.logging.Level.SEVERE, "Could not roll back quest progress.", exception);
         }
     }
 

@@ -94,7 +94,7 @@ Lobby centers are saved separately under `lobby-centers` in `config.yml`, so run
 | `/cbal` | Show your coin balance. |
 | `/cleader` | Show the top 10 coin leaderboard. |
 | `/coingive <player> <amount>` | Give coins to an online player. |
-| `/quests [all\|completed\|incomplete]` | View daily quests, progress, and coin rewards; filter by completion status. |
+| `/quests [all\|completed\|incomplete]` | View quests, progress, and coin rewards; filter by completion status. |
 | `/k` | Open the kits menu. Left-click to buy/load a kit; right-click to preview it. |
 | `/k create <name> <coins>` | Create a permanent kit from your current inventory. Requires `hoplite.kit.admin`. |
 | `/k edit <name> <new-price>` | Change a kit's price. Requires `hoplite.kit.admin`. |
@@ -111,7 +111,7 @@ Command access is controlled by the `allowed-commands` lists in `config.yml`. `g
 
 Normal-match kills award 5 coins, and match winners receive the configured in-game awards handled by the plugin. These awards are disabled in private party matches.
 
-Daily quests reset at midnight UTC and award coins when completed: win a match (50), get 5 kills (25), play 3 matches (20), get 10 kills (50), and pick up the event Mace (40). Quest progress is stored with shared player data when MySQL/MariaDB is enabled, or in `plugins/HoplitePlugin/quests.yml` otherwise. Private party matches do not count toward quests.
+Quests do not reset. Progress and completion are saved permanently, and each quest awards its coins only once: win 1 match (50), win 3 matches (100), get 5 kills (25), get 10 kills (50), get 25 kills (100), play 3 matches (20), play 10 matches (75), pick up the event Mace once (40) or 3 times (100), and win a duos match (50). Quest progress is stored with shared player data when MySQL/MariaDB is enabled, or in `plugins/HoplitePlugin/quests.yml` otherwise. Private party matches do not count toward quests.
 
 ## Permissions
 

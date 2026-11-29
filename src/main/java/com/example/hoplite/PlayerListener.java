@@ -166,9 +166,10 @@ public class PlayerListener implements Listener {
         if (!"MACE".equals(e.getItem().getItemStack().getType().name())) return;
 
         for (Lobby lobby : plugin.getLobbies()) {
-            if (lobby.isActiveGame() && lobby.hasPlayer(player.getUniqueId())
+            if (lobby.isActiveGame() && !lobby.isPartyMatch() && lobby.hasPlayer(player.getUniqueId())
                     && lobby.getGameWorld().equals(player.getWorld().getName())) {
                 plugin.progressQuest(player.getUniqueId(), "get_mace", 1);
+                plugin.progressQuest(player.getUniqueId(), "get_mace_3", 1);
                 return;
             }
         }
