@@ -37,7 +37,7 @@ commands:
   coingive:
     description: "Give coins to another player"
   quests:
-    description: "View daily quests and their coin rewards"
+    description: "View quests and their coin rewards"
   k:
     description: "Open the kits menu to purchase kits"
 permissions:

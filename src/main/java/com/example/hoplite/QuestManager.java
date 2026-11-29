@@ -65,23 +65,28 @@ public final class QuestManager {
         }
     }
 
-    private static final List<Quest> DAILY_QUESTS = Collections.unmodifiableList(Arrays.asList(
+    private static final List<Quest> QUESTS = Collections.unmodifiableList(Arrays.asList(
             new Quest("win_match", "Win 1 match", 1, 50),
+            new Quest("win_3", "Win 3 matches", 3, 100),
             new Quest("kill_5", "Get 5 kills", 5, 25),
             new Quest("play_3", "Play 3 matches", 3, 20),
             new Quest("kill_10", "Get 10 kills", 10, 50),
-            new Quest("get_mace", "Pick up the event Mace", 1, 40)
+            new Quest("kill_25", "Get 25 kills", 25, 100),
+            new Quest("play_10", "Play 10 matches", 10, 75),
+            new Quest("get_mace", "Pick up the event Mace", 1, 40),
+            new Quest("get_mace_3", "Pick up the event Mace 3 times", 3, 100),
+            new Quest("duo_win", "Win a duos match", 1, 50)
     ));
 
     private QuestManager() {
     }
 
-    public static List<Quest> getDailyQuests() {
-        return DAILY_QUESTS;
+    public static List<Quest> getQuests() {
+        return QUESTS;
     }
 
     public static Quest getQuest(String id) {
-        for (Quest quest : DAILY_QUESTS) {
+        for (Quest quest : QUESTS) {
             if (quest.getId().equals(id)) return quest;
         }
         return null;

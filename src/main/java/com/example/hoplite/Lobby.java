@@ -339,6 +339,7 @@ public class Lobby {
                     plugin.grantPendingKit(player);
                     if (!partyMatch) {
                         plugin.progressQuest(u, "play_3", 1);
+                        plugin.progressQuest(u, "play_10", 1);
                     }
                 }
             }
@@ -755,6 +756,7 @@ public class Lobby {
             plugin.addCoins(killer, 5);
             plugin.progressQuest(killer, "kill_5", 1);
             plugin.progressQuest(killer, "kill_10", 1);
+            plugin.progressQuest(killer, "kill_25", 1);
         }
     }
 
@@ -842,7 +844,15 @@ public class Lobby {
         }
         for (UUID winner : matchWinners) {
             plugin.progressQuest(winner, "win_match", 1);
+            plugin.progressQuest(winner, "win_3", 1);
+            if ("duos".equalsIgnoreCase(mode)) {
+                plugin.progressQuest(winner, "duo_win", 1);
+            }
         }
+    }
+
+    public synchronized boolean isPartyMatch() {
+        return partyMatch;
     }
 
     // --- CLEANUP & DELETION LOGIC ---

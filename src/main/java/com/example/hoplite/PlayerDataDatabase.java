@@ -224,25 +224,22 @@ public final class PlayerDataDatabase implements AutoCloseable {
         return getStats(playerId).coins;
     }
 
-    public QuestManager.Progress getQuestProgress(UUID playerId, String questId, LocalDate today)
-            throws SQLException {
+    public QuestManager.Progress getQuestProgress(UUID playerId, String questId) throws SQLException {
         try (Connection connection = dataSource.getConnection();
              PreparedStatement statement = connection.prepareStatement(
-                     "SELECT quest_date, progress, is_completed FROM " + questsTable
+                     "SELECT progress, is_completed FROM " + questsTable
                              + " WHERE player_uuid = ? AND quest_id = ?")) {
             statement.setString(1, playerId.toString());
             statement.setString(2, questId);
             try (ResultSet result = statement.executeQuery()) {
-                if (!result.next() || !today.equals(result.getDate("quest_date").toLocalDate())) {
-                    return new QuestManager.Progress(0, false, false, 0);
-                }
+                if (!result.next()) return new QuestManager.Progress(0, false, false, 0);
                 return new QuestManager.Progress(result.getInt("progress"),
                         result.getBoolean("is_completed"), false, 0);
             }
         }
     }
 
-    public QuestManager.Progress advanceQuest(UUID playerId, String questId, LocalDate today,
+    public QuestManager.Progress advanceQuest(UUID playerId, String questId, LocalDate creationDate,
                                               int increment, int goal, long reward) throws SQLException {
         ensurePlayer(playerId);
         try (Connection connection = dataSource.getConnection()) {
@@ -254,30 +251,24 @@ public final class PlayerDataDatabase implements AutoCloseable {
                                 + " VALUES (?, ?, ?, 0, FALSE)")) {
                     insert.setString(1, playerId.toString());
                     insert.setString(2, questId);
-                    insert.setDate(3, java.sql.Date.valueOf(today));
+                    insert.setDate(3, java.sql.Date.valueOf(creationDate));
                     insert.executeUpdate();
                 }
 
                 int progress;
                 boolean completed;
-                LocalDate storedDate;
                 try (PreparedStatement select = connection.prepareStatement(
-                        "SELECT quest_date, progress, is_completed FROM " + questsTable
+                        "SELECT progress, is_completed FROM " + questsTable
                                 + " WHERE player_uuid = ? AND quest_id = ? FOR UPDATE")) {
                     select.setString(1, playerId.toString());
                     select.setString(2, questId);
                     try (ResultSet result = select.executeQuery()) {
                         if (!result.next()) throw new SQLException("Quest progress row was not created.");
-                        storedDate = result.getDate("quest_date").toLocalDate();
                         progress = result.getInt("progress");
                         completed = result.getBoolean("is_completed");
                     }
                 }
 
-                if (!today.equals(storedDate)) {
-                    progress = 0;
-                    completed = false;
-                }
                 boolean newlyCompleted = false;
                 if (!completed) {
                     progress = Math.min(goal, progress + increment);
@@ -287,13 +278,12 @@ public final class PlayerDataDatabase implements AutoCloseable {
 
                 try (PreparedStatement update = connection.prepareStatement(
                         "UPDATE " + questsTable
-                                + " SET quest_date = ?, progress = ?, is_completed = ?"
+                                + " SET progress = ?, is_completed = ?"
                                 + " WHERE player_uuid = ? AND quest_id = ?")) {
-                    update.setDate(1, java.sql.Date.valueOf(today));
-                    update.setInt(2, progress);
-                    update.setBoolean(3, completed);
-                    update.setString(4, playerId.toString());
-                    update.setString(5, questId);
+                    update.setInt(1, progress);
+                    update.setBoolean(2, completed);
+                    update.setString(3, playerId.toString());
+                    update.setString(4, questId);
                     update.executeUpdate();
                 }
 
