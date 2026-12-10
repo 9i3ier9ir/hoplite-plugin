@@ -135,7 +135,8 @@ public class HopliteCommand implements CommandExecutor {
                 if (filter.equals("completed") && !progress.isCompleted()) continue;
                 if (filter.equals("incomplete") && progress.isCompleted()) continue;
                 String status = progress.isCompleted() ? "§a✓ Completed" : "§e○ Incomplete";
-                player.sendMessage(status + " §f" + quest.getDescription()
+                String type = quest.isDaily() ? "§b[Daily]" : "§d[Permanent]";
+                player.sendMessage(type + " " + status + " §f" + quest.getDescription()
                         + " §7(" + progress.getProgress() + "/" + quest.getGoal() + ")"
                         + " §6Reward: " + quest.getReward() + " coins");
                 shown++;
