@@ -127,10 +127,10 @@ public class HopliteCommand implements CommandExecutor {
             return;
         }
 
-        player.sendMessage("§6§lDaily Quests §7(" + filter + ")");
+        player.sendMessage("§6§lQuests §7(" + filter + ")");
         int shown = 0;
         try {
-            for (QuestManager.Quest quest : QuestManager.getDailyQuests()) {
+            for (QuestManager.Quest quest : QuestManager.getQuests()) {
                 QuestManager.Progress progress = plugin.getQuestProgress(player.getUniqueId(), quest);
                 if (filter.equals("completed") && !progress.isCompleted()) continue;
                 if (filter.equals("incomplete") && progress.isCompleted()) continue;
@@ -141,7 +141,7 @@ public class HopliteCommand implements CommandExecutor {
                 shown++;
             }
         } catch (SQLException exception) {
-            plugin.getLogger().log(java.util.logging.Level.SEVERE, "Could not load daily quest progress.", exception);
+            plugin.getLogger().log(java.util.logging.Level.SEVERE, "Could not load quest progress.", exception);
             player.sendMessage("§cQuest progress could not be loaded. Please try again later.");
             return;
         }
