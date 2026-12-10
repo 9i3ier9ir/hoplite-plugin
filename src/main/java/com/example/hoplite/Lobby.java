@@ -34,6 +34,7 @@ public class Lobby {
     private final Set<BalloonDrop> balloonDrops = new HashSet<>();
     private final Map<UUID, BalloonDrop> playerBalloons = new HashMap<>();
     private final Set<UUID> slowFallingPlayers = new HashSet<>();
+    private List<Location> lootChestLocations = new ArrayList<>();
 
     private final Set<UUID> players = new HashSet<>();
     private Set<UUID> participants = new HashSet<>(); 
@@ -51,6 +52,7 @@ public class Lobby {
     private BukkitTask borderTask;
     private BukkitTask balloonTask;
     private BukkitTask maceAnnouncementTask;
+    private BukkitTask restockTask;
     private BukkitTask worldDeleteTask;
 
     private static final class BalloonVisual {
@@ -324,7 +326,10 @@ public class Lobby {
 
             Bukkit.getScheduler().runTask(plugin, () -> {
                 if (!activeGame) return;
-                ChestSpawner.populate(gw, 50);
+                lootChestLocations = ChestSpawner.populate(gw, 150);
+                long restockInterval = 8L * 60 * 20;
+                restockTask = Bukkit.getScheduler().runTaskTimer(
+                        plugin, () -> restockChests(gw), restockInterval, restockInterval);
                 Location maceChest = ChestSpawner.spawnMaceChest(gw);
                 if (maceChest == null) return;
                 long delayTicks = ThreadLocalRandom.current().nextLong(5L * 60 * 20, 7L * 60 * 20 + 1);
@@ -387,6 +392,20 @@ public class Lobby {
             }, 0L, 1200L);
 
         }, 10L);
+    }
+
+    private synchronized void restockChests(World world) {
+        if (!activeGame) return;
+        int restocked = ChestSpawner.restock(world, lootChestLocations);
+        if (restocked == 0) {
+            Bukkit.getLogger().warning("[Hoplite] No loot chests could be restocked for lobby " + id + ".");
+        }
+        for (UUID playerId : new HashSet<>(participants)) {
+            Player player = Bukkit.getPlayer(playerId);
+            if (player != null && player.isOnline()) {
+                player.sendTitle("§6§lCHEST RESTOCK", "", 10, 60, 10);
+            }
+        }
     }
 
     private synchronized void startBalloonDrops(World world) {
@@ -885,6 +904,10 @@ public class Lobby {
             maceAnnouncementTask.cancel();
             maceAnnouncementTask = null;
         }
+        if (restockTask != null) {
+            restockTask.cancel();
+            restockTask = null;
+        }
         if (graceEndTask != null) {
             graceEndTask.cancel();
             graceEndTask = null;
@@ -930,6 +953,7 @@ public class Lobby {
         teamsAnnounced = false;
         privatePartyMembers.clear();
         partyMatch = false;
+        lootChestLocations.clear();
 
         deleteWorldWhenEmpty();
     }

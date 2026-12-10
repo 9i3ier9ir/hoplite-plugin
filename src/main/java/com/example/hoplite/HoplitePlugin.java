@@ -668,11 +668,15 @@ public class HoplitePlugin extends JavaPlugin {
     }
 
     public QuestManager.Progress getQuestProgress(UUID player, QuestManager.Quest quest) throws SQLException {
+        LocalDate today = LocalDate.now(ZoneOffset.UTC);
         if (playerDatabase != null) {
-            return playerDatabase.getQuestProgress(player, quest.getId());
+            return playerDatabase.getQuestProgress(player, quest.getId(), quest.isDaily(), today);
         }
 
         String path = "players." + player + "." + quest.getId();
+        if (quest.isDaily() && !today.toString().equals(questsYaml.getString(path + ".date"))) {
+            return new QuestManager.Progress(0, false, false, 0);
+        }
         int progress = questsYaml.getInt(path + ".progress", 0);
         return new QuestManager.Progress(progress, questsYaml.getBoolean(path + ".completed"), false, 0);
     }
@@ -681,9 +685,10 @@ public class HoplitePlugin extends JavaPlugin {
         if (increment <= 0) return;
 
         QuestManager.Progress updated;
+        LocalDate today = LocalDate.now(ZoneOffset.UTC);
         if (playerDatabase != null) {
             try {
-                updated = playerDatabase.advanceQuest(player, quest.getId(), LocalDate.now(ZoneOffset.UTC),
+                updated = playerDatabase.advanceQuest(player, quest.getId(), today, quest.isDaily(),
                         increment, quest.getGoal(), quest.getReward());
             } catch (SQLException exception) {
                 logDatabaseOperationFailure("update quest progress", exception);
@@ -697,12 +702,14 @@ public class HoplitePlugin extends JavaPlugin {
             String previousDate = questsYaml.getString(path + ".date");
             int previousProgress = questsYaml.getInt(path + ".progress", 0);
             boolean previousCompleted = questsYaml.getBoolean(path + ".completed", false);
-            int currentProgress = previousProgress;
-            boolean currentCompleted = previousCompleted;
+            boolean isCurrentDay = today.toString().equals(previousDate);
+            int currentProgress = quest.isDaily() && !isCurrentDay ? 0 : previousProgress;
+            boolean currentCompleted = quest.isDaily() && !isCurrentDay ? false : previousCompleted;
             if (currentCompleted) return;
 
             int progress = Math.min(quest.getGoal(), currentProgress + increment);
             boolean completed = progress >= quest.getGoal();
+            if (quest.isDaily()) questsYaml.set(path + ".date", today.toString());
             questsYaml.set(path + ".progress", progress);
             questsYaml.set(path + ".completed", completed);
             try {
