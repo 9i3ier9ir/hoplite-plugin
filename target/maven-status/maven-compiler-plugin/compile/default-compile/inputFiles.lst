@@ -1,6 +1,11 @@
+/workspaces/hoplite-plugin/src/main/java/com/example/hoplite/QuestManager.java
+/workspaces/hoplite-plugin/src/main/java/com/example/hoplite/PlaceholderHook.java
 /workspaces/hoplite-plugin/src/main/java/com/example/hoplite/Lobby.java
 /workspaces/hoplite-plugin/src/main/java/com/example/hoplite/HopliteCommand.java
+/workspaces/hoplite-plugin/src/main/java/com/example/hoplite/EloRank.java
+/workspaces/hoplite-plugin/src/main/java/com/example/hoplite/CosmeticCatalog.java
 /workspaces/hoplite-plugin/src/main/java/com/example/hoplite/ChestSpawner.java
 /workspaces/hoplite-plugin/src/main/java/com/example/hoplite/HoplitePlugin.java
 /workspaces/hoplite-plugin/src/main/java/com/example/hoplite/KitData.java
+/workspaces/hoplite-plugin/src/main/java/com/example/hoplite/PlayerDataDatabase.java
 /workspaces/hoplite-plugin/src/main/java/com/example/hoplite/PlayerListener.java

@@ -39,6 +39,22 @@ public class HopliteCommand implements CommandExecutor {
             sender.sendMessage("§aHoplite configuration reloaded.");
             return true;
         }
+        if (cmd.equals("hoplitenextseason")) {
+            if (!sender.hasPermission("hoplite.season")) {
+                sender.sendMessage("§cYou do not have permission to start a new season.");
+                return true;
+            }
+            if (plugin.getLobbies().stream().anyMatch(Lobby::isActiveGame)) {
+                sender.sendMessage("§cEnd all active matches before starting a new season.");
+                return true;
+            }
+            if (plugin.startNextSeason()) {
+                Bukkit.broadcastMessage("§6§lA new Hoplite season has started! ELO, coins, kits, cosmetics, and Battle Pass progress have reset.");
+            } else {
+                sender.sendMessage("§cThe season reset was incomplete. Check the server log for details.");
+            }
+            return true;
+        }
         if (cmd.equals("broadcast")) {
             handleBroadcast(sender, args);
             return true;
@@ -84,7 +100,8 @@ public class HopliteCommand implements CommandExecutor {
                 return true;
             case "elo":
                 int rating = plugin.getElo(p.getUniqueId());
-                p.sendMessage("§eYour ELO: §a" + rating);
+                p.sendMessage("§eYour ELO: §a" + rating + " §7("
+                        + plugin.getEloRank(p.getUniqueId(), rating) + "§7)");
                 return true;
             case "eloleader":
                 plugin.sendLeaderboard(sender);
@@ -98,6 +115,16 @@ public class HopliteCommand implements CommandExecutor {
                 return true;
             case "quests":
                 handleQuests(p, args);
+                return true;
+            case "cosmetics":
+                openCosmeticsMenu(p);
+                return true;
+            case "battleroyale":
+            case "br":
+                openBattlePassMenu(p);
+                return true;
+            case "emote":
+                handleEmote(p, args);
                 return true;
             case "coingive":
                 handleCoinGive(p, args);
@@ -148,6 +175,32 @@ public class HopliteCommand implements CommandExecutor {
         }
         if (shown == 0) player.sendMessage("§7No quests match that filter.");
         player.sendMessage("§7Use /quests [all|completed|incomplete] to filter.");
+    }
+
+    private void handleEmote(Player player, String[] args) {
+        if (args.length != 1) {
+            player.sendMessage("§eUsage: /emote <owned-emote>");
+            player.sendMessage("§7Owned emotes can be viewed in /cosmetics.");
+            return;
+        }
+
+        if (args[0].equalsIgnoreCase("key")) {
+            player.sendMessage("§cCustom keybinds require a client mod. Use /emote <owned-emote> instead.");
+            return;
+        }
+
+        CosmeticCatalog.Cosmetic emote = CosmeticCatalog.getEmote(args[0]);
+        if (emote == null) {
+            player.sendMessage("§cUnknown emote. View available emotes in /cosmetics.");
+            return;
+        }
+        if (!plugin.getOwnedCosmetics(player.getUniqueId()).contains(emote.id)) {
+            player.sendMessage("§cYou don't own " + emote.name + ". Buy it in /cosmetics.");
+            return;
+        }
+
+        plugin.playCosmeticEmote(player, emote);
+        player.sendMessage("§dYou performed " + emote.name + ".");
     }
 
     private void handleBroadcast(CommandSender sender, String[] args) {
@@ -503,6 +556,125 @@ public class HopliteCommand implements CommandExecutor {
             inv.setItem(i, is);
         }
         p.openInventory(inv);
+    }
+
+    private void openCosmeticsMenu(Player player) {
+        UUID playerId = player.getUniqueId();
+        for (Lobby lobby : plugin.getLobbies()) {
+            if (lobby.isActiveGame() && (lobby.hasPlayer(playerId) || lobby.isParticipant(playerId))) {
+                player.sendMessage("§cYou cannot use cosmetics during a game.");
+                return;
+            }
+        }
+
+        Inventory inventory = Bukkit.createInventory(null, 36, "§d§lCosmetics");
+        ItemStack balance = new ItemStack(Material.NETHER_STAR);
+        ItemMeta balanceMeta = balance.getItemMeta();
+        int elo = plugin.getElo(playerId);
+        balanceMeta.setDisplayName("§eYour profile");
+        balanceMeta.setLore(java.util.Arrays.asList(
+                "§7Coins: §6" + plugin.getCoins(playerId),
+                "§7ELO: §a" + elo,
+                "§7Rank: §f" + plugin.getEloRank(playerId, elo)));
+        balance.setItemMeta(balanceMeta);
+        inventory.setItem(4, balance);
+
+        java.util.Set<String> owned = plugin.getOwnedCosmetics(playerId);
+        int slot = 10;
+        for (CosmeticCatalog.Cosmetic cosmetic : CosmeticCatalog.getCosmetics()) {
+            ItemStack item = new ItemStack(owned.contains(cosmetic.id) ? Material.LIME_DYE : cosmetic.icon);
+            ItemMeta meta = item.getItemMeta();
+            meta.setDisplayName("§d" + cosmetic.name);
+            java.util.List<String> lore = new java.util.ArrayList<>();
+            switch (cosmetic.category) {
+                case KILL_EFFECT:
+                    lore.add("§7Kill particle effect");
+                    break;
+                case MACE_SMASH_EFFECT:
+                    lore.add("§7Special effect for Mace kills");
+                    break;
+                case EMOTE:
+                    lore.add("§7Click to perform this emote");
+                    break;
+                case VICTORY_TITLE:
+                    lore.add("§7Victory title style");
+                    break;
+            }
+            if (owned.contains(cosmetic.id)) {
+                if (cosmetic.category == CosmeticCatalog.Category.EMOTE) {
+                    lore.add("§aOwned - click or use /emote " + cosmetic.emote.name().toLowerCase());
+                } else {
+                    lore.add(cosmetic.id.equals(plugin.getEquippedCosmetic(playerId, cosmetic.category))
+                            ? "§aEquipped" : "§eOwned - click to equip");
+                }
+            } else {
+                lore.add("§eCost: §6" + cosmetic.price + " coins");
+                lore.add("§7Click to purchase");
+            }
+            meta.setLore(lore);
+            item.setItemMeta(meta);
+            inventory.setItem(slot++, item);
+        }
+        player.openInventory(inventory);
+    }
+
+    private void openBattlePassMenu(Player player) {
+        int points = plugin.getBattlePassPoints(player.getUniqueId());
+        int level = BattlePass.getLevel(points);
+        Inventory inventory = Bukkit.createInventory(null, 54, "§6§lBattle Pass");
+
+        for (int rewardLevel = 1; rewardLevel <= BattlePass.MAX_LEVEL; rewardLevel++) {
+            BattlePass.Reward reward = BattlePass.getReward(rewardLevel);
+            Material icon = reward == null ? Material.GRAY_STAINED_GLASS_PANE : reward.getIcon();
+            ItemStack item = new ItemStack(icon);
+            ItemMeta meta = item.getItemMeta();
+            meta.setDisplayName((rewardLevel <= level ? "§e" : "§7") + "Level " + rewardLevel);
+            java.util.List<String> lore = new java.util.ArrayList<>();
+            if (reward == null) {
+                lore.add("§8No reward at this level");
+            } else {
+                lore.add("§7Reward: §f" + reward.getDescription());
+                if (rewardLevel > level) {
+                    lore.add("§cLocked - reach level " + rewardLevel);
+                } else if (plugin.hasClaimedBattlePassReward(player.getUniqueId(), rewardLevel)) {
+                    lore.add("§aClaimed");
+                } else {
+                    lore.add("§eClick to claim");
+                }
+            }
+            meta.setLore(lore);
+            item.setItemMeta(meta);
+            inventory.setItem(rewardLevel - 1, item);
+        }
+
+        ItemStack progress = new ItemStack(Material.EXPERIENCE_BOTTLE);
+        ItemMeta progressMeta = progress.getItemMeta();
+        progressMeta.setDisplayName("§aYour Battle Pass");
+        java.util.List<String> progressLore = new java.util.ArrayList<>();
+        progressLore.add("§7Level: §e" + level + "/" + BattlePass.MAX_LEVEL);
+        progressLore.add("§7Total points: §b" + points + "/" + BattlePass.maximumPoints());
+        if (level < BattlePass.MAX_LEVEL) {
+            progressLore.add("§7Progress to next level: §b" + BattlePass.pointsIntoLevel(points)
+                    + "/" + BattlePass.pointsNeededForNextLevel(points));
+        } else {
+            progressLore.add("§6Maximum level reached!");
+        }
+        progressLore.add("§7Earn §b" + BattlePass.POINTS_PER_KILL + " points per kill");
+        progressLore.add("§7Earn §b" + BattlePass.POINTS_PER_WIN + " points per match win");
+        progressMeta.setLore(progressLore);
+        progress.setItemMeta(progressMeta);
+        inventory.setItem(50, progress);
+
+        ItemStack help = new ItemStack(Material.BOOK);
+        ItemMeta helpMeta = help.getItemMeta();
+        helpMeta.setDisplayName("§6Battle Pass Rewards");
+        helpMeta.setLore(java.util.Arrays.asList(
+                "§7Click an unlocked reward to claim it.",
+                "§7Only milestone levels have rewards.",
+                "§7Levels without rewards are shown in gray."));
+        help.setItemMeta(helpMeta);
+        inventory.setItem(51, help);
+        player.openInventory(inventory);
     }
 
     private void handleKitManagement(Player player, String[] args) {

@@ -21,7 +21,7 @@ mvn clean package
 
 Copy `target/hoplite-plugin-1.21.0-SNAPSHOT.jar` into the server's `plugins/` directory, then start or restart the server. On first startup, the plugin creates its data folder and copies the default `config.yml` there. Edit `plugins/HoplitePlugin/config.yml` and restart the server to apply lobby changes.
 
-By default, player data is stored in `plugins/HoplitePlugin/elo.yml`, `coins.yml`, and `kits.yml`. To share player data across servers, configure the same MySQL/MariaDB database on each server as described below.
+By default, player data is stored in `plugins/HoplitePlugin/elo.yml`, `coins.yml`, `kits.yml`, `cosmetics.yml`, and `battlepass.yml`. To share player data across servers, configure the same MySQL/MariaDB database on each server as described below.
 
 ## Shared MySQL/MariaDB Data
 
@@ -38,7 +38,7 @@ database:
   table-prefix: hoplite_
 ```
 
-The plugin creates its tables automatically. Coins, ELO, kit ownership, kit definitions, and kit prices are read from and written to the shared database. Existing YAML data is imported for records not already present in the database. Keep database credentials private and use the same table prefix on all servers.
+The plugin creates its tables automatically. Coins, ELO, kit ownership, cosmetics, and Battle Pass progress and claims are read from and written to the shared database. Existing YAML data is imported for records not already present in the database. Keep database credentials private and use the same table prefix on all servers.
 
 When the database is disabled, the plugin continues to use its local YAML files. If the database cannot be reached during startup, the plugin logs an error and falls back to local YAML data for that server.
 
@@ -89,12 +89,16 @@ Lobby centers are saved separately under `lobby-centers` in `config.yml`, so run
 | `/party broadcast` | Broadcast the party announcement; requires permission. |
 | `/broadcast <link> <youtube\|twitch>` | Broadcast that you are live; requires permission. |
 | `/teamchat ingame` | Toggle team-only chat during a duo match. Run it again to return to global chat. |
-| `/elo` | Show your ELO rating. |
-| `/eloleader` | Show the top 10 ELO leaderboard. |
+| `/elo` | Show your ELO rating and current rank. |
+| `/eloleader` | Show the top 10 ELO leaderboard with ranks. |
 | `/cbal` | Show your coin balance. |
 | `/cleader` | Show the top 10 coin leaderboard. |
 | `/coingive <player> <amount>` | Give coins to an online player. |
 | `/quests [all\|completed\|incomplete]` | View quests, progress, and coin rewards; filter by completion status. |
+| `/cosmetics` | Open the coin shop to purchase and equip kill particles, Mace kill effects, and victory titles, or buy and perform emotes. |
+| `/emote <name>` | Perform an emote you own. Available emotes include Wave, Cheer, Heart Toss, Dance, Shrug, Clap, Laugh, Sparkle, Cry, Magic, Angry, Spin, Facepalm, Portal, and Fanfare. |
+| `/battleroyale` or `/br` | Open the 50-level Battle Pass and click unlocked milestone rewards to claim them. |
+| `/hoplitenextseason` | Start a new season and reset ELO, coins, kit ownership, cosmetics, and Battle Pass progress. Requires `hoplite.season`; cannot run during an active match. |
 | `/k` | Open the kits menu. Left-click to buy/load a kit; right-click to preview it. |
 | `/k create <name> <coins>` | Create a permanent kit from your current inventory. Requires `hoplite.kit.admin`. |
 | `/k edit <name> <new-price>` | Change a kit's price. Requires `hoplite.kit.admin`. |
@@ -105,11 +109,11 @@ Party invites and memberships are held in memory and are cleared when the server
 
 When a game world is ready, each player or duo team rides a visible hot-air balloon carrier for a 100-block route. Players can sneak to depart early and receive Slow Falling until they land or enter water.
 
-In regular matches, duo teammates are announced before the game starts and shown with green nametags during the match. Friendly fire between teammates is disabled. Active matches have a five-minute grace period and a world border that begins at 1,000 blocks and shrinks over time. Matches spawn 150 scattered loot chests on dry land, including exactly one Godly chest and more Enchanting chests with moderate-level enchanted books. Every eight minutes, those chests refill in place with rerolled rarities; players see a `CHEST RESTOCK` title and particles mark the chests. The Godly chest contains one or two top-tier items. A Mace is placed in its own chest at a random dry-land location inside the border and is not included in restocks; after a random 5–7 minutes, active players see its coordinates in chat and on screen. After 10 minutes, players receive a compass that tracks the nearest opponent.
+In regular matches, duo teammates are announced before the game starts and shown with green nametags during the match. Friendly fire between teammates is disabled. Match worlds are set to Hard difficulty when generated. Active matches have a five-minute grace period and a world border that begins at 1,000 blocks and shrinks over time. Matches spawn 150 scattered loot chests on dry land, including exactly one Godly chest and more Enchanting chests with moderate-level enchanted books. Every eight minutes, those chests refill in place with rerolled rarities; players see a `CHEST RESTOCK` title and particles mark the chests. The Godly chest contains one or two top-tier items. A Mace is placed in its own chest at a random dry-land location inside the border and is not included in restocks; after a random 5–7 minutes, active players see its coordinates in chat and on screen. After 10 minutes, players receive a compass that tracks the nearest opponent.
 
-Command access is controlled by the `allowed-commands` lists in `config.yml`. `game`, `queue`, and `lobby` each have a separate allowlist for non-operators; operators can run any command. Add command names without `/`, and add aliases separately if you want to allow them. The defaults allow `teamchat` and `quests` in matches, `leaveq` and `quests` in the global queue, and `leaveq`, `party`, and `quests` in waiting lobbies.
+Command access is controlled by the `allowed-commands` lists in `config.yml`. `game`, `queue`, and `lobby` each have a separate allowlist for non-operators; operators can run any command. Defaults allow `teamchat`, `quests`, `emote`, `battleroyale`, and `br` in matches; `leaveq`, `quests`, `cosmetics`, `emote`, `battleroyale`, and `br` in the global queue; and `leaveq`, `party`, `quests`, `cosmetics`, `emote`, `battleroyale`, and `br` in waiting lobbies. Add command names without `/`. Existing server configs must be updated manually to allow new commands for non-operators.
 
-Normal-match kills award 5 coins, and match winners receive the configured in-game awards handled by the plugin. These awards are disabled in private party matches.
+Normal-match kills award 5 coins and 25 Battle Pass points; each match win awards 100 Battle Pass points. Private party matches do not award these points. The Battle Pass starts at level 1, has 50 levels, and requires 250 points per level through level 15, 300 per level through level 35, and 350 per level thereafter. Reward milestones are levels 5, 10, 15, 20, 25, 30, 35, 40, 45, and 50; click their icons in `/battleroyale` to claim. Duplicate kit or cosmetic rewards convert to 250 coins. The operator-only `/hoplitenextseason` command manually resets ELO to 1,813, coins, kit ownership, cosmetics, and Battle Pass progress; it preserves quest progress and can only run when no match is active.
 
 Daily quests reset at midnight UTC: win 3 matches (100), get 5 kills (25), get 10 kills (50), play 3 matches (20), and pick up the event Mace once (40). Permanent quests never reset: win 1 match (50), get 25 kills (100), play 10 matches (75), pick up the event Mace 3 times (100), and win a duos match (50). Each completion awards coins. Quest progress is stored with shared player data when MySQL/MariaDB is enabled, or in `plugins/HoplitePlugin/quests.yml` otherwise. Private party matches do not count toward quests.
 
@@ -147,12 +151,15 @@ When PlaceholderAPI is installed, Hoplite registers the following placeholders:
 
 | Placeholder | Result |
 | --- | --- |
-| `%hoplite_elo%` | The viewing player's ELO. |
+| `%hoplite_elo%` | The viewing player's ELO followed by their colored rank, for example `1813 (Iron I)`. |
+| `%hoplite_rank%` | The viewing player's ELO rank; Champion is reserved for the unique ELO leader. |
 | `%hoplite_coins%` | The viewing player's coin balance. |
 | `%hoplite_inqueue%` | `true` if the player is in either global waiting queue. |
 | `%hoplite_queue_status%` | `singles`, `duos`, or `none`. |
 | `%hoplite_ingame%` | `true` if the player is in an active match. |
-| `%eloleader_1%` through `%eloleader_10%` | Ranked ELO entry as `player - rating`. |
+| `%eloleader_1%` through `%eloleader_10%` | Ranked ELO entry as `player - rating (rank)`. |
 | `%cleader_1%` through `%cleader_10%` | Ranked coin entry as `player - amount coins`. |
 
 Leaderboard placeholders return an empty value when that rank has no entry. PlaceholderAPI is optional at runtime; without it, the plugin's commands and games continue to work, but these placeholders are unavailable.
+
+ELO is bounded between 500 and 4,000. The 24 divisions from Wood I through Netherite III evenly span this range; a new player's 1,813 starting ELO is Iron I. The player at the top of the ELO leaderboard holds the exclusive Champion rank. Existing ratings are rescaled once from the previous 1,000-23,000 range. Match ELO gains and losses remain +25 for a winner and -5 for each non-winner.

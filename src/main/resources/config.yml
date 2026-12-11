@@ -94,13 +94,24 @@ allowed-commands:
   game:
     - teamchat
     - quests
+    - emote
+    - battleroyale
+    - br
   queue:
     - leaveq
     - quests
+    - cosmetics
+    - emote
+    - battleroyale
+    - br
   lobby:
     - leaveq
     - party
     - quests
+    - cosmetics
+    - emote
+    - battleroyale
+    - br
 
 # elo values are stored automatically under the "elo" section
 

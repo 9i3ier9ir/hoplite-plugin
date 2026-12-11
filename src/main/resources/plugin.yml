@@ -38,6 +38,16 @@ commands:
     description: "Give coins to another player"
   quests:
     description: "View quests and their coin rewards"
+  cosmetics:
+    description: "Open the cosmetics shop"
+  emote:
+    description: "Perform an owned emote"
+  battleroyale:
+    description: "Open the 50-level Battle Pass"
+    aliases: [br]
+  hoplitenextseason:
+    description: "Start a new season and reset seasonal player progress"
+    permission: hoplite.season
   k:
     description: "Open the kits menu to purchase kits"
 permissions:
@@ -49,6 +59,9 @@ permissions:
     default: op
   hoplite.kit.admin:
     description: "Create kits and edit kit prices"
+    default: op
+  hoplite.season:
+    description: "Start the next Hoplite season"
     default: op
   hoplite.broadcast:
     description: "Broadcast a live stream announcement"
