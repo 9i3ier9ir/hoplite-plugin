@@ -92,6 +92,7 @@ database:
 # Operators can run any command. List command names without /.
 allowed-commands:
   game:
+    - leaveq
     - teamchat
     - quests
     - emote

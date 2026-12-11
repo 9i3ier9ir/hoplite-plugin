@@ -133,6 +133,15 @@ public class Lobby {
         return participants.contains(uuid);
     }
 
+    public synchronized void announceMacePickup(String playerName) {
+        if (!activeGame) return;
+        String message = "§6" + playerName + " GOT THE MACE!";
+        for (UUID participant : new HashSet<>(participants)) {
+            Player player = Bukkit.getPlayer(participant);
+            if (player != null && player.isOnline()) player.sendMessage(message);
+        }
+    }
+
     // --- LOBBY LOGIC ---
 
     private synchronized void sendLobbyMessage(String message) {

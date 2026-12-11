@@ -9,7 +9,6 @@ import org.bukkit.plugin.java.JavaPlugin;
 
 import java.util.HashMap;
 import java.util.Collections;
-import java.util.LinkedList;
 import java.util.Map;
 import java.util.Queue;
 import java.util.UUID;
@@ -18,6 +17,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.LinkedHashSet;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
@@ -33,8 +33,8 @@ import org.bukkit.inventory.ShapedRecipe;
 
 public class HoplitePlugin extends JavaPlugin {
     private final Map<Integer, Lobby> lobbies = new HashMap<>();
-    private final Queue<UUID> waitingQueue = new LinkedList<>();
-    private final Queue<UUID> waitingQueueDuos = new LinkedList<>();
+    private final Queue<UUID> waitingQueue = new ConcurrentLinkedQueue<>();
+    private final Queue<UUID> waitingQueueDuos = new ConcurrentLinkedQueue<>();
     private final Map<UUID,Integer> elo = new HashMap<>();
     private final Map<UUID,Long> coins = new HashMap<>();
     private final Set<UUID> teamChatEnabled = ConcurrentHashMap.newKeySet();
