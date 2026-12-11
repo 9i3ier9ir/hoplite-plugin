@@ -45,13 +45,25 @@ public class PlayerListener implements Listener {
     @EventHandler
     public void onPlayerQuit(PlayerQuitEvent e) {
         Player p = e.getPlayer();
+        UUID playerId = p.getUniqueId();
+        boolean wasQueued = plugin.getWaitingQueue().contains(playerId)
+                || plugin.getWaitingQueueDuos().contains(playerId);
+        boolean wasInLobby = false;
+        for (Lobby lobby : plugin.getLobbies()) {
+            if (lobby.hasPlayer(playerId) || lobby.isParticipant(playerId)) {
+                wasInLobby = true;
+                break;
+            }
+        }
+        if (wasQueued || wasInLobby) plugin.teleportToPlayerSpawn(p);
+
         pendingMatchRespawns.remove(p.getUniqueId());
         plugin.disableTeamChat(p.getUniqueId());
         plugin.clearPendingKit(p.getUniqueId());
         for (Lobby l : plugin.getLobbies()) l.cancelBalloonDrop(p.getUniqueId());
         // Remove from any lobby
         for (Lobby l : plugin.getLobbies()) {
-            if (l.hasPlayer(p.getUniqueId())) l.removePlayer(p);
+            if (l.hasPlayer(playerId) || l.isParticipant(playerId)) l.removePlayer(p);
         }
         // also remove from waiting queue if present
         plugin.getWaitingQueue().remove(p.getUniqueId());
@@ -113,7 +125,12 @@ public class PlayerListener implements Listener {
             state = "queue";
         }
 
-        if (state != null && !plugin.isCommandAllowed(state, rootCommand) && !p.isOp()) {
+        boolean battlePassAlias = rootCommand.equals("battlepass") || rootCommand.equals("bp");
+        boolean battlePassAllowed = state != null && battlePassAlias
+                && plugin.isCommandAllowed(state, "battleroyale");
+        if (state != null && !rootCommand.equals("leaveq")
+                && !plugin.isCommandAllowed(state, rootCommand)
+                && !battlePassAllowed && !p.isOp()) {
             e.setCancelled(true);
             p.sendMessage("§cThat command is not allowed while you are in " + state + ".");
         }
@@ -123,20 +140,59 @@ public class PlayerListener implements Listener {
     public void onPlayerChat(AsyncPlayerChatEvent e) {
         Player sender = e.getPlayer();
         UUID senderId = sender.getUniqueId();
-        if (!plugin.isTeamChatEnabled(senderId)) return;
-
+        Lobby senderLobby = null;
+        boolean inActiveMatch = false;
+        boolean inWaitingLobby = false;
         for (Lobby lobby : plugin.getLobbies()) {
-            if (!lobby.isActiveGame()
-                    || !"duos".equalsIgnoreCase(lobby.getMode())
-                    || !lobby.isParticipant(senderId)) continue;
+            if (lobby.isActiveGame() && (lobby.isParticipant(senderId) || lobby.hasPlayer(senderId))) {
+                senderLobby = lobby;
+                inActiveMatch = true;
+                break;
+            }
+            if (!lobby.isActiveGame() && lobby.hasPlayer(senderId)) {
+                senderLobby = lobby;
+                inWaitingLobby = true;
+                break;
+            }
+        }
 
-            UUID teammate = lobby.getTeammate(senderId);
+        if (inActiveMatch) {
+            Lobby match = senderLobby;
+            e.getRecipients().removeIf(recipient ->
+                    !match.isParticipant(recipient.getUniqueId())
+                            && !match.hasPlayer(recipient.getUniqueId()));
+        } else if (inWaitingLobby) {
+            Lobby waitingLobby = senderLobby;
+            e.getRecipients().removeIf(recipient ->
+                    !waitingLobby.hasPlayer(recipient.getUniqueId()));
+        } else if (plugin.getWaitingQueue().contains(senderId)) {
+            e.getRecipients().removeIf(recipient ->
+                    !plugin.getWaitingQueue().contains(recipient.getUniqueId()));
+        } else if (plugin.getWaitingQueueDuos().contains(senderId)) {
+            e.getRecipients().removeIf(recipient ->
+                    !plugin.getWaitingQueueDuos().contains(recipient.getUniqueId()));
+        } else {
+            e.getRecipients().removeIf(recipient -> isInQueueOrLobby(recipient.getUniqueId()));
+        }
+
+        if (!plugin.isTeamChatEnabled(senderId)) return;
+        if (inActiveMatch && "duos".equalsIgnoreCase(senderLobby.getMode())) {
+            UUID teammate = senderLobby.getTeammate(senderId);
             e.getRecipients().removeIf(recipient ->
                     !recipient.getUniqueId().equals(senderId)
                             && (teammate == null || !recipient.getUniqueId().equals(teammate)));
             return;
         }
         plugin.disableTeamChat(senderId);
+    }
+
+    private boolean isInQueueOrLobby(UUID playerId) {
+        if (plugin.getWaitingQueue().contains(playerId)
+                || plugin.getWaitingQueueDuos().contains(playerId)) return true;
+        for (Lobby lobby : plugin.getLobbies()) {
+            if (lobby.isParticipant(playerId) || lobby.hasPlayer(playerId)) return true;
+        }
+        return false;
     }
 
     @EventHandler
@@ -174,6 +230,7 @@ public class PlayerListener implements Listener {
                     && lobby.getGameWorld().equals(player.getWorld().getName())) {
                 plugin.progressQuest(player.getUniqueId(), "get_mace", 1);
                 plugin.progressQuest(player.getUniqueId(), "get_mace_3", 1);
+                lobby.announceMacePickup(player.getName());
                 return;
             }
         }

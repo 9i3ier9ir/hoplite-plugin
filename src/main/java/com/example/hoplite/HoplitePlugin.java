@@ -9,7 +9,6 @@ import org.bukkit.plugin.java.JavaPlugin;
 
 import java.util.HashMap;
 import java.util.Collections;
-import java.util.LinkedList;
 import java.util.Map;
 import java.util.Queue;
 import java.util.UUID;
@@ -18,6 +17,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.LinkedHashSet;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
@@ -33,8 +33,8 @@ import org.bukkit.inventory.ShapedRecipe;
 
 public class HoplitePlugin extends JavaPlugin {
     private final Map<Integer, Lobby> lobbies = new HashMap<>();
-    private final Queue<UUID> waitingQueue = new LinkedList<>();
-    private final Queue<UUID> waitingQueueDuos = new LinkedList<>();
+    private final Queue<UUID> waitingQueue = new ConcurrentLinkedQueue<>();
+    private final Queue<UUID> waitingQueueDuos = new ConcurrentLinkedQueue<>();
     private final Map<UUID,Integer> elo = new HashMap<>();
     private final Map<UUID,Long> coins = new HashMap<>();
     private final Set<UUID> teamChatEnabled = ConcurrentHashMap.newKeySet();
@@ -575,31 +575,43 @@ public class HoplitePlugin extends JavaPlugin {
     }
 
     public void changeElo(UUID player, int delta) {
+        int current = getElo(player);
+        String previousRank = delta > 0 ? getEloRank(player, current) : null;
         if (playerDatabase != null) {
             try {
                 elo.put(player, playerDatabase.changeElo(player, delta));
-                return;
             } catch (SQLException exception) {
                 logDatabaseOperationFailure("update ELO", exception);
                 return;
             }
+        } else {
+            int updated = (int) Math.max(EloRank.MIN_RATING,
+                    Math.min(Integer.MAX_VALUE, (long) current + delta));
+            elo.put(player, updated);
+            if (eloYaml != null) {
+                eloYaml.set("elo." + player.toString(), updated);
+                try { eloYaml.save(eloFile); } catch (IOException ignored) {}
+            }
         }
-        int current = getElo(player);
-        int updated = EloRank.clamp(current + delta);
-        elo.put(player, updated);
-        if (eloYaml != null) {
-            eloYaml.set("elo." + player.toString(), updated);
-            try { eloYaml.save(eloFile); } catch (IOException ignored) {}
+
+        if (delta > 0) {
+            String updatedRank = getEloRank(player);
+            Player onlinePlayer = Bukkit.getPlayer(player);
+            if (onlinePlayer != null && !previousRank.equals(updatedRank)) {
+                onlinePlayer.sendMessage("§6§lYOU'VE RANKED UP FROM " + previousRank
+                        + " §6§lTO " + updatedRank + "§6§l!");
+            }
         }
     }
 
-    public void adjustEloAfterMatch(Set<UUID> participants, UUID winner) {
-        // simple system: winner +25, losers -5
+    public void adjustEloAfterMatch(Set<UUID> participants, Set<UUID> winners,
+                                    Map<UUID, Integer> killCounts) {
         for (UUID p : participants) {
-            if (p.equals(winner)) {
+            if (winners.contains(p)) {
                 changeElo(p, 25);
             } else {
-                changeElo(p, -5);
+                int kills = Math.max(0, Math.min(6, killCounts.getOrDefault(p, 0)));
+                changeElo(p, -(35 - kills * 5));
             }
         }
     }
@@ -1030,7 +1042,8 @@ public class HoplitePlugin extends JavaPlugin {
         int updatedLevel = BattlePass.getLevel(updatedPoints);
         Player onlinePlayer = Bukkit.getPlayer(player);
         if (onlinePlayer != null && updatedLevel > previousLevel) {
-            onlinePlayer.sendMessage("§6§lBattle Pass level up! §eYou reached level " + updatedLevel + ".");
+            onlinePlayer.sendMessage("§6§lYOU'VE RANKED UP FROM BATTLE PASS LEVEL §e"
+                    + previousLevel + " §6§lTO LEVEL §e" + updatedLevel + "§6§l!");
         }
     }
 

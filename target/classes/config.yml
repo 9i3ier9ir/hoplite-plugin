@@ -92,11 +92,14 @@ database:
 # Operators can run any command. List command names without /.
 allowed-commands:
   game:
+    - leaveq
     - teamchat
     - quests
     - emote
     - battleroyale
     - br
+    - battlepass
+    - bp
   queue:
     - leaveq
     - quests
@@ -104,6 +107,8 @@ allowed-commands:
     - emote
     - battleroyale
     - br
+    - battlepass
+    - bp
   lobby:
     - leaveq
     - party
@@ -112,6 +117,8 @@ allowed-commands:
     - emote
     - battleroyale
     - br
+    - battlepass
+    - bp
 
 # elo values are stored automatically under the "elo" section
 

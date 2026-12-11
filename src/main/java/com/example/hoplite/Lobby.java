@@ -133,6 +133,15 @@ public class Lobby {
         return participants.contains(uuid);
     }
 
+    public synchronized void announceMacePickup(String playerName) {
+        if (!activeGame) return;
+        String message = "§6" + playerName + " GOT THE MACE!";
+        for (UUID participant : new HashSet<>(participants)) {
+            Player player = Bukkit.getPlayer(participant);
+            if (player != null && player.isOnline()) player.sendMessage(message);
+        }
+    }
+
     // --- LOBBY LOGIC ---
 
     private synchronized void sendLobbyMessage(String message) {
@@ -276,6 +285,7 @@ public class Lobby {
 
     private synchronized void startGame() {
         if (activeGame) return;
+        killCount.clear();
         if ("duos".equalsIgnoreCase(mode) && !teamsAnnounced) assignDuosAndNotify();
         activeGame = true;
         participants = new HashSet<>(players);
@@ -815,22 +825,16 @@ public class Lobby {
                     Player pwin = remaining.get(0);
                     UUID winUid = pwin.getUniqueId();
                     UUID mate = teammates.get(winUid);
+                    Set<UUID> eloWinners = new HashSet<>();
+                    eloWinners.add(winUid);
                     if (mate != null) {
                         plugin.addCoins(winUid, 50);
                         plugin.addCoins(mate, 50);
-                        plugin.changeElo(winUid, 25);
-                        plugin.changeElo(mate, 25);
-                        // losers -5
-                        for (UUID part : participants) {
-                            if (!part.equals(winUid) && !part.equals(mate)) plugin.changeElo(part, -5);
-                        }
+                        eloWinners.add(mate);
                     } else {
                         plugin.addCoins(winUid, 50);
-                        plugin.changeElo(winUid, 25);
-                        for (UUID part : participants) {
-                            if (!part.equals(winUid)) plugin.changeElo(part, -5);
-                        }
                     }
+                    plugin.adjustEloAfterMatch(participants, eloWinners, killCount);
                 }
                 recordMatchWins(winnerIds);
                 endGame(winnerIds);
@@ -847,7 +851,7 @@ public class Lobby {
                 sendLobbyMessage("§6Game finished. Winner: " + winnerName);
                 if (remaining.size() == 1 && !partyMatch) {
                     UUID winnerId = remaining.get(0).getUniqueId();
-                    plugin.adjustEloAfterMatch(participants, winnerId);
+                    plugin.adjustEloAfterMatch(participants, Collections.singleton(winnerId), killCount);
                 }
                 recordMatchWins(winnerIds);
                 endGame(winnerIds);
@@ -954,6 +958,7 @@ public class Lobby {
         }
         players.clear();
         participants.clear();
+        killCount.clear();
         teammates.clear();
         teamsAnnounced = false;
         privatePartyMembers.clear();

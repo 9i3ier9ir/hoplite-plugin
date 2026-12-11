@@ -44,7 +44,7 @@ commands:
     description: "Perform an owned emote"
   battleroyale:
     description: "Open the 50-level Battle Pass"
-    aliases: [br]
+    aliases: [br, battlepass, bp]
   hoplitenextseason:
     description: "Start a new season and reset seasonal player progress"
     permission: hoplite.season

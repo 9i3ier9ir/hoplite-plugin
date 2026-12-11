@@ -630,8 +630,9 @@ public final class PlayerDataDatabase implements AutoCloseable {
         ensurePlayer(playerId);
         try (Connection connection = dataSource.getConnection();
              PreparedStatement statement = connection.prepareStatement(
-                     "UPDATE " + statsTable + " SET elo = LEAST(" + EloRank.MAX_RATING
-                             + ", GREATEST(" + EloRank.MIN_RATING + ", elo + ?)) WHERE player_uuid = ?")) {
+                     "UPDATE " + statsTable + " SET elo = GREATEST(" + EloRank.MIN_RATING
+                             + ", LEAST(" + Integer.MAX_VALUE
+                             + ", CAST(elo AS SIGNED) + ?)) WHERE player_uuid = ?")) {
             statement.setInt(1, amount);
             statement.setString(2, playerId.toString());
             statement.executeUpdate();
