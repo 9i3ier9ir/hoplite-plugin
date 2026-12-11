@@ -575,22 +575,32 @@ public class HoplitePlugin extends JavaPlugin {
     }
 
     public void changeElo(UUID player, int delta) {
+        int current = getElo(player);
+        String previousRank = delta > 0 ? getEloRank(player, current) : null;
         if (playerDatabase != null) {
             try {
                 elo.put(player, playerDatabase.changeElo(player, delta));
-                return;
             } catch (SQLException exception) {
                 logDatabaseOperationFailure("update ELO", exception);
                 return;
             }
+        } else {
+            int updated = (int) Math.max(EloRank.MIN_RATING,
+                    Math.min(Integer.MAX_VALUE, (long) current + delta));
+            elo.put(player, updated);
+            if (eloYaml != null) {
+                eloYaml.set("elo." + player.toString(), updated);
+                try { eloYaml.save(eloFile); } catch (IOException ignored) {}
+            }
         }
-        int current = getElo(player);
-        int updated = (int) Math.max(EloRank.MIN_RATING,
-                Math.min(Integer.MAX_VALUE, (long) current + delta));
-        elo.put(player, updated);
-        if (eloYaml != null) {
-            eloYaml.set("elo." + player.toString(), updated);
-            try { eloYaml.save(eloFile); } catch (IOException ignored) {}
+
+        if (delta > 0) {
+            String updatedRank = getEloRank(player);
+            Player onlinePlayer = Bukkit.getPlayer(player);
+            if (onlinePlayer != null && !previousRank.equals(updatedRank)) {
+                onlinePlayer.sendMessage("§6§lYOU'VE RANKED UP FROM " + previousRank
+                        + " §6§lTO " + updatedRank + "§6§l!");
+            }
         }
     }
 
@@ -1032,7 +1042,8 @@ public class HoplitePlugin extends JavaPlugin {
         int updatedLevel = BattlePass.getLevel(updatedPoints);
         Player onlinePlayer = Bukkit.getPlayer(player);
         if (onlinePlayer != null && updatedLevel > previousLevel) {
-            onlinePlayer.sendMessage("§6§lBattle Pass level up! §eYou reached level " + updatedLevel + ".");
+            onlinePlayer.sendMessage("§6§lYOU'VE RANKED UP FROM BATTLE PASS LEVEL §e"
+                    + previousLevel + " §6§lTO LEVEL §e" + updatedLevel + "§6§l!");
         }
     }
 

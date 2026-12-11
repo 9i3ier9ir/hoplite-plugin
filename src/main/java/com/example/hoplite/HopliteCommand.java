@@ -121,6 +121,8 @@ public class HopliteCommand implements CommandExecutor {
                 return true;
             case "battleroyale":
             case "br":
+            case "battlepass":
+            case "bp":
                 openBattlePassMenu(p);
                 return true;
             case "emote":

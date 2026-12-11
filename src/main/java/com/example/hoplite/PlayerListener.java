@@ -125,8 +125,12 @@ public class PlayerListener implements Listener {
             state = "queue";
         }
 
+        boolean battlePassAlias = rootCommand.equals("battlepass") || rootCommand.equals("bp");
+        boolean battlePassAllowed = state != null && battlePassAlias
+                && plugin.isCommandAllowed(state, "battleroyale");
         if (state != null && !rootCommand.equals("leaveq")
-                && !plugin.isCommandAllowed(state, rootCommand) && !p.isOp()) {
+                && !plugin.isCommandAllowed(state, rootCommand)
+                && !battlePassAllowed && !p.isOp()) {
             e.setCancelled(true);
             p.sendMessage("§cThat command is not allowed while you are in " + state + ".");
         }
