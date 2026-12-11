@@ -16,8 +16,8 @@ public final class EloRank {
     private EloRank() {}
 
     public static String display(int rating, boolean champion) {
-        if (champion) return "§cChampion";
         int boundedRating = clamp(rating);
+        if (champion && boundedRating > DEFAULT_RATING) return "§cChampion";
         int divisionIndex = (int) (((long) boundedRating - MIN_RATING) * DIVISION_COUNT
                 / (MAX_RATING - MIN_RATING + 1L));
         int tierIndex = Math.min(TIERS.length - 1, divisionIndex / DIVISIONS_PER_TIER);
