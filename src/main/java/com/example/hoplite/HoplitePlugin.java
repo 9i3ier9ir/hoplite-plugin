@@ -594,13 +594,14 @@ public class HoplitePlugin extends JavaPlugin {
         }
     }
 
-    public void adjustEloAfterMatch(Set<UUID> participants, UUID winner) {
-        // simple system: winner +25, losers -5
+    public void adjustEloAfterMatch(Set<UUID> participants, Set<UUID> winners,
+                                    Map<UUID, Integer> killCounts) {
         for (UUID p : participants) {
-            if (p.equals(winner)) {
+            if (winners.contains(p)) {
                 changeElo(p, 25);
             } else {
-                changeElo(p, -5);
+                int kills = Math.max(0, Math.min(6, killCounts.getOrDefault(p, 0)));
+                changeElo(p, -(35 - kills * 5));
             }
         }
     }
