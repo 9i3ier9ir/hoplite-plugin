@@ -2,6 +2,7 @@ package com.example.hoplite;
 
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
+import org.bukkit.Difficulty;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.Sound;
@@ -311,6 +312,8 @@ public class Lobby {
                 }
                 return;
             }
+
+            gw.setDifficulty(Difficulty.HARD);
 
             for (UUID u : new HashSet<>(players)) {
                 Player player = Bukkit.getPlayer(u);
@@ -773,6 +776,7 @@ public class Lobby {
         Player k = Bukkit.getPlayer(killer);
         if (k != null && !partyMatch) {
             plugin.addCoins(killer, 5);
+            plugin.addBattlePassPoints(killer, BattlePass.POINTS_PER_KILL);
             plugin.progressQuest(killer, "kill_5", 1);
             plugin.progressQuest(killer, "kill_10", 1);
             plugin.progressQuest(killer, "kill_25", 1);
@@ -862,6 +866,7 @@ public class Lobby {
             }
         }
         for (UUID winner : matchWinners) {
+            plugin.addBattlePassPoints(winner, BattlePass.POINTS_PER_WIN);
             plugin.progressQuest(winner, "win_match", 1);
             plugin.progressQuest(winner, "win_3", 1);
             if ("duos".equalsIgnoreCase(mode)) {
@@ -928,7 +933,7 @@ public class Lobby {
             if (p != null && p.isOnline()) {
                 p.setFallDistance(0);
                 if (winners.contains(u)) {
-                    p.sendTitle("§a§lYOU WON", "", 0, 100, 10);
+                    plugin.sendVictoryCosmetic(p);
                     p.playSound(p.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, 1.0f, 1.0f);
                     Bukkit.getScheduler().runTaskLater(plugin, () -> {
                         Player winner = Bukkit.getPlayer(u);

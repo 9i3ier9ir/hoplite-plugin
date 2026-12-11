@@ -52,7 +52,10 @@ public class PlaceholderHook extends PlaceholderExpansion {
         if (player == null) return "";
         switch (identifier.toLowerCase()) {
             case "elo":
-                return String.valueOf(plugin.getElo(player.getUniqueId()));
+                int rating = plugin.getElo(player.getUniqueId());
+                return rating + " §7(" + plugin.getEloRank(player.getUniqueId(), rating) + "§7)";
+            case "rank":
+                return plugin.getEloRank(player.getUniqueId());
             case "coins":
                 return String.valueOf(plugin.getCoins(player.getUniqueId()));
             case "inqueue":

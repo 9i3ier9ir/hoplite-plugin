@@ -149,6 +149,10 @@ public class PlayerListener implements Listener {
                 if (killer != null && !killer.getUniqueId().equals(p.getUniqueId())
                         && lobby.hasPlayer(killer.getUniqueId())) {
                     lobby.recordKill(killer.getUniqueId());
+                    plugin.playKillCosmetic(killer.getUniqueId(), p.getLocation());
+                    if (killer.getInventory().getItemInMainHand().getType().name().equals("MACE")) {
+                        plugin.playMaceSmashCosmetic(killer.getUniqueId(), p.getLocation());
+                    }
                 }
                 Location spawn = plugin.getPlayerSpawn();
                 if (spawn != null) pendingMatchRespawns.put(p.getUniqueId(), spawn.clone());
@@ -233,7 +237,99 @@ public class PlayerListener implements Listener {
 
     @EventHandler
     public void onInventoryClick(InventoryClickEvent e) {
-        if (e.getView().getTitle().equals("§e§lKits Menu")) {
+        String title = e.getView().getTitle();
+        if (title.equals("§d§lCosmetics")) {
+            e.setCancelled(true);
+            int slot = e.getRawSlot();
+            if (slot < 10 || slot >= 10 + CosmeticCatalog.getCosmetics().size()) return;
+
+            Player player = (Player) e.getWhoClicked();
+            boolean inActiveMatch = plugin.getLobbies().stream().anyMatch(lobby ->
+                    lobby.isActiveGame() && (lobby.hasPlayer(player.getUniqueId())
+                            || lobby.isParticipant(player.getUniqueId())));
+            if (inActiveMatch) {
+                player.closeInventory();
+                player.sendMessage("§cYou cannot use cosmetics during a game.");
+                return;
+            }
+            CosmeticCatalog.Cosmetic cosmetic = CosmeticCatalog.getCosmetics().get(slot - 10);
+            if (plugin.getOwnedCosmetics(player.getUniqueId()).contains(cosmetic.id)) {
+                if (cosmetic.category == CosmeticCatalog.Category.EMOTE) {
+                    plugin.playCosmeticEmote(player, cosmetic);
+                    player.sendMessage("§dYou performed " + cosmetic.name + ".");
+                    player.closeInventory();
+                    return;
+                }
+                if (cosmetic.id.equals(plugin.getEquippedCosmetic(player.getUniqueId(), cosmetic.category))) {
+                    player.sendMessage("§eThat cosmetic is already equipped.");
+                } else if (plugin.equipCosmetic(player.getUniqueId(), cosmetic)) {
+                    player.sendMessage("§aEquipped " + cosmetic.name + ".");
+                    player.closeInventory();
+                } else {
+                    player.sendMessage("§cCould not equip that cosmetic. Please try again.");
+                }
+                return;
+            }
+
+            HoplitePlugin.CosmeticPurchaseResult result =
+                    plugin.purchaseCosmetic(player.getUniqueId(), cosmetic);
+            switch (result) {
+                case PURCHASED:
+                    if (cosmetic.category == CosmeticCatalog.Category.EMOTE) {
+                        plugin.playCosmeticEmote(player, cosmetic);
+                        player.sendMessage("§aPurchased and performed " + cosmetic.name + "!");
+                    } else if (plugin.equipCosmetic(player.getUniqueId(), cosmetic)) {
+                        player.sendMessage("§aPurchased and equipped " + cosmetic.name + "!");
+                    } else {
+                        player.sendMessage("§aPurchased " + cosmetic.name
+                                + ", but it could not be equipped. Use /cosmetics to try again.");
+                    }
+                    player.closeInventory();
+                    break;
+                case OWNED:
+                    player.sendMessage("§eYou already own that cosmetic.");
+                    break;
+                case NOT_ENOUGH_COINS:
+                    player.sendMessage("§cYou don't have enough coins. Need: " + cosmetic.price);
+                    break;
+                case FAILED:
+                    player.sendMessage("§cThe purchase could not be completed. Please try again.");
+                    break;
+            }
+        } else if (title.equals("§6§lBattle Pass")) {
+            e.setCancelled(true);
+            int slot = e.getRawSlot();
+            if (slot < 0 || slot >= BattlePass.MAX_LEVEL) return;
+
+            Player player = (Player) e.getWhoClicked();
+            int level = slot + 1;
+            BattlePass.Reward reward = BattlePass.getReward(level);
+            if (reward == null) {
+                player.sendMessage("§7There is no reward at level " + level + ".");
+                return;
+            }
+            HoplitePlugin.BattlePassClaimResult result =
+                    plugin.claimBattlePassReward(player.getUniqueId(), level);
+            switch (result) {
+                case CLAIMED:
+                    player.sendMessage("§aClaimed your level " + level + " reward: §f"
+                            + reward.getDescription() + "§a!");
+                    player.closeInventory();
+                    break;
+                case LOCKED:
+                    player.sendMessage("§cReach level " + level + " before claiming this reward.");
+                    break;
+                case ALREADY_CLAIMED:
+                    player.sendMessage("§eYou have already claimed this reward.");
+                    break;
+                case NO_REWARD:
+                    player.sendMessage("§7There is no reward at this level.");
+                    break;
+                case FAILED:
+                    player.sendMessage("§cThe reward could not be claimed. Please try again.");
+                    break;
+            }
+        } else if (title.equals("§e§lKits Menu")) {
             e.setCancelled(true);
             Player p = (Player) e.getWhoClicked();
             int slot = e.getRawSlot();
@@ -266,7 +362,8 @@ public class PlayerListener implements Listener {
     public void onInventoryClick2(InventoryClickEvent e) {
         // Prevent editing preview/menu inventories — block ALL interactions
         String title = e.getView().getTitle();
-        if (title.startsWith("§6Preview:") || title.equals("§e§lKits Menu")) {
+        if (title.startsWith("§6Preview:") || title.equals("§e§lKits Menu")
+                || title.equals("§d§lCosmetics") || title.equals("§6§lBattle Pass")) {
             e.setCancelled(true);
             if (title.startsWith("§6Preview:")) {
                 ((Player)e.getWhoClicked()).sendMessage("§cYou cannot modify the preview.");

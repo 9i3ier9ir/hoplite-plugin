@@ -8,6 +8,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.util.HashMap;
+import java.util.Collections;
 import java.util.LinkedList;
 import java.util.Map;
 import java.util.Queue;
@@ -41,15 +42,23 @@ public class HoplitePlugin extends JavaPlugin {
     private final Map<UUID, UUID> partyOwnerByMember = new HashMap<>();
     private final Map<UUID, UUID> partyInvitations = new HashMap<>();
     private final Map<UUID, Set<String>> ownedKits = new HashMap<>();
+    private final Map<UUID, Set<String>> ownedCosmetics = new HashMap<>();
+    private final Map<UUID, Map<String, String>> equippedCosmetics = new HashMap<>();
+    private final Map<UUID, Integer> battlePassPoints = new HashMap<>();
+    private final Map<UUID, Set<Integer>> claimedBattlePassLevels = new HashMap<>();
     private final Map<UUID, String> pendingKits = new HashMap<>();
     private File eloFile;
     private File coinsFile;
     private File kitsFile;
     private File questsFile;
+    private File cosmeticsFile;
+    private File battlePassFile;
     private YamlConfiguration eloYaml;
     private YamlConfiguration coinsYaml;
     private YamlConfiguration kitsYaml;
     private YamlConfiguration questsYaml;
+    private YamlConfiguration cosmeticsYaml;
+    private YamlConfiguration battlePassYaml;
     private PlayerDataDatabase playerDatabase;
 
     @Override
@@ -61,6 +70,8 @@ public class HoplitePlugin extends JavaPlugin {
         loadElo();
         loadCoins();
         loadKits();
+        loadCosmetics();
+        loadBattlePassData();
         configurePlayerDatabase();
 
         loadLobbiesFromConfig();
@@ -98,6 +109,10 @@ public class HoplitePlugin extends JavaPlugin {
         getCommand("party").setExecutor(executor);
         getCommand("hoplitereload").setExecutor(executor);
         getCommand("quests").setExecutor(executor);
+        getCommand("cosmetics").setExecutor(executor);
+        getCommand("emote").setExecutor(executor);
+        getCommand("battleroyale").setExecutor(executor);
+        getCommand("hoplitenextseason").setExecutor(executor);
 
         if (getServer().getPluginManager().getPlugin("PlaceholderAPI") == null) {
             getLogger().info("PlaceholderAPI not found; skipping PlaceholderAPI expansion.");
@@ -129,9 +144,15 @@ public class HoplitePlugin extends JavaPlugin {
         setupDataFiles();
         elo.clear();
         coins.clear();
+        ownedCosmetics.clear();
+        equippedCosmetics.clear();
+        battlePassPoints.clear();
+        claimedBattlePassLevels.clear();
         loadElo();
         loadCoins();
         loadKits();
+        loadCosmetics();
+        loadBattlePassData();
         configurePlayerDatabase();
 
         loadLobbiesFromConfig();
@@ -148,8 +169,11 @@ public class HoplitePlugin extends JavaPlugin {
                     getConfig().getString("database.username", "hoplite"),
                     getConfig().getString("database.password", ""),
                     getConfig().getString("database.table-prefix", "hoplite_"));
+            playerDatabase.migrateLegacyEloRange();
             playerDatabase.importLegacyData(new HashMap<>(coins), new HashMap<>(elo),
-                    copyOwnedKits());
+                    copyOwnedKits(), copyOwnedCosmetics(), copyEquippedCosmetics());
+            playerDatabase.importLegacyBattlePassData(
+                    new HashMap<>(battlePassPoints), copyClaimedBattlePassLevels());
             Map<String, String> serializedKits = new HashMap<>();
             Set<String> customNames = new HashSet<>();
             for (KitData.Kit kit : KitData.KITS) {
@@ -169,6 +193,30 @@ public class HoplitePlugin extends JavaPlugin {
     private Map<UUID, Set<String>> copyOwnedKits() {
         Map<UUID, Set<String>> copy = new HashMap<>();
         for (Map.Entry<UUID, Set<String>> entry : ownedKits.entrySet()) {
+            copy.put(entry.getKey(), new HashSet<>(entry.getValue()));
+        }
+        return copy;
+    }
+
+    private Map<UUID, Set<String>> copyOwnedCosmetics() {
+        Map<UUID, Set<String>> copy = new HashMap<>();
+        for (Map.Entry<UUID, Set<String>> entry : ownedCosmetics.entrySet()) {
+            copy.put(entry.getKey(), new HashSet<>(entry.getValue()));
+        }
+        return copy;
+    }
+
+    private Map<UUID, Map<String, String>> copyEquippedCosmetics() {
+        Map<UUID, Map<String, String>> copy = new HashMap<>();
+        for (Map.Entry<UUID, Map<String, String>> entry : equippedCosmetics.entrySet()) {
+            copy.put(entry.getKey(), new HashMap<>(entry.getValue()));
+        }
+        return copy;
+    }
+
+    private Map<UUID, Set<Integer>> copyClaimedBattlePassLevels() {
+        Map<UUID, Set<Integer>> copy = new HashMap<>();
+        for (Map.Entry<UUID, Set<Integer>> entry : claimedBattlePassLevels.entrySet()) {
             copy.put(entry.getKey(), new HashSet<>(entry.getValue()));
         }
         return copy;
@@ -470,7 +518,7 @@ public class HoplitePlugin extends JavaPlugin {
             for (String key : eloYaml.getConfigurationSection("elo").getKeys(false)) {
                 try {
                     UUID id = UUID.fromString(key);
-                    int val = eloYaml.getInt("elo." + key, 1000);
+                    int val = EloRank.clamp(eloYaml.getInt("elo." + key, EloRank.DEFAULT_RATING));
                     elo.put(id, val);
                 } catch (IllegalArgumentException ignore) {
                 }
@@ -489,11 +537,41 @@ public class HoplitePlugin extends JavaPlugin {
             }
         }
         return elo.computeIfAbsent(player, u -> {
-            int val = 1000;
-            if (eloYaml != null) val = eloYaml.getInt("elo." + u.toString(), 1000);
-            else val = getConfig().getInt("elo." + u.toString(), 1000);
-            return val;
+            int val = EloRank.DEFAULT_RATING;
+            if (eloYaml != null) val = eloYaml.getInt("elo." + u.toString(), EloRank.DEFAULT_RATING);
+            else val = getConfig().getInt("elo." + u.toString(), EloRank.DEFAULT_RATING);
+            return EloRank.clamp(val);
         });
+    }
+
+    public String getEloRank(UUID player) {
+        return getEloRank(player, getElo(player));
+    }
+
+    public String getEloRank(UUID player, int rating) {
+        boolean champion;
+        if (playerDatabase != null) {
+            try {
+                List<PlayerDataDatabase.PlayerStats> leader = playerDatabase.getLeaderboard("elo", 1);
+                champion = !leader.isEmpty() && leader.get(0).playerId.equals(player);
+            } catch (SQLException exception) {
+                logDatabaseOperationFailure("load ELO champion", exception);
+                champion = isChampionInMemory(player);
+            }
+        } else {
+            champion = isChampionInMemory(player);
+        }
+        return EloRank.display(rating, champion);
+    }
+
+    private boolean isChampionInMemory(UUID player) {
+        return elo.entrySet().stream()
+                .sorted(Map.Entry.<UUID, Integer>comparingByValue().reversed()
+                        .thenComparing(entry -> entry.getKey().toString()))
+                .map(Map.Entry::getKey)
+                .findFirst()
+                .map(player::equals)
+                .orElse(false);
     }
 
     public void changeElo(UUID player, int delta) {
@@ -507,7 +585,7 @@ public class HoplitePlugin extends JavaPlugin {
             }
         }
         int current = getElo(player);
-        int updated = current + delta;
+        int updated = EloRank.clamp(current + delta);
         elo.put(player, updated);
         if (eloYaml != null) {
             eloYaml.set("elo." + player.toString(), updated);
@@ -533,8 +611,10 @@ public class HoplitePlugin extends JavaPlugin {
                 int rank = 1;
                 for (PlayerDataDatabase.PlayerStats stats : playerDatabase.getLeaderboard("elo", 10)) {
                     String name = Bukkit.getOfflinePlayer(stats.playerId).getName();
-                    sender.sendMessage("§e" + rank++ + ". §f"
-                            + (name == null ? "Unknown" : name) + " §7- §a" + stats.elo);
+                    sender.sendMessage("§e" + rank + ". §f"
+                            + (name == null ? "Unknown" : name) + " §7- §a" + stats.elo
+                            + " §8(" + EloRank.display(stats.elo, rank == 1) + "§8)");
+                    rank++;
                 }
                 return;
             } catch (SQLException exception) {
@@ -542,13 +622,15 @@ public class HoplitePlugin extends JavaPlugin {
             }
         }
         List<Map.Entry<UUID,Integer>> list = new ArrayList<>(elo.entrySet());
-        list.sort((a,b) -> b.getValue().compareTo(a.getValue()));
+        list.sort(Map.Entry.<UUID, Integer>comparingByValue().reversed()
+                .thenComparing(entry -> entry.getKey().toString()));
         sender.sendMessage("§6§l---- ELO Leaderboard ----");
         int rank=1;
         for (Map.Entry<UUID,Integer> e : list) {
             if (rank>10) break;
             String name = Bukkit.getOfflinePlayer(e.getKey()).getName();
-            sender.sendMessage("§e" + rank + ". §f" + name + " §7- §a" + e.getValue());
+            sender.sendMessage("§e" + rank + ". §f" + name + " §7- §a" + e.getValue()
+                    + " §8(" + EloRank.display(e.getValue(), rank == 1) + "§8)");
             rank++;
         }
     }
@@ -561,17 +643,586 @@ public class HoplitePlugin extends JavaPlugin {
                 if (rank > entries.size()) return "";
                 PlayerDataDatabase.PlayerStats stats = entries.get(rank - 1);
                 String name = Bukkit.getOfflinePlayer(stats.playerId).getName();
-                return (name == null ? "Unknown" : name) + " - " + stats.elo;
+                return (name == null ? "Unknown" : name) + " - " + stats.elo + " ("
+                        + EloRank.display(stats.elo, rank == 1) + ")";
             } catch (SQLException exception) {
                 logDatabaseOperationFailure("load ELO leaderboard entry", exception);
             }
         }
         List<Map.Entry<UUID,Integer>> list = new ArrayList<>(elo.entrySet());
-        list.sort((a,b) -> b.getValue().compareTo(a.getValue()));
+        list.sort(Map.Entry.<UUID, Integer>comparingByValue().reversed()
+                .thenComparing(entry -> entry.getKey().toString()));
         if (rank > list.size()) return "";
         Map.Entry<UUID,Integer> entry = list.get(rank - 1);
         String name = Bukkit.getOfflinePlayer(entry.getKey()).getName();
-        return (name == null ? "Unknown" : name) + " - " + entry.getValue();
+        return (name == null ? "Unknown" : name) + " - " + entry.getValue() + " ("
+                + EloRank.display(entry.getValue(), rank == 1) + ")";
+    }
+
+    public enum CosmeticPurchaseResult {
+        PURCHASED, OWNED, NOT_ENOUGH_COINS, FAILED
+    }
+
+    public Set<String> getOwnedCosmetics(UUID player) {
+        if (playerDatabase != null) {
+            try {
+                return playerDatabase.getOwnedCosmetics(player);
+            } catch (SQLException exception) {
+                logDatabaseOperationFailure("load cosmetics", exception);
+                return Collections.emptySet();
+            }
+        }
+        return new HashSet<>(ownedCosmetics.getOrDefault(player, Collections.emptySet()));
+    }
+
+    public String getEquippedCosmetic(UUID player, CosmeticCatalog.Category category) {
+        if (playerDatabase != null) {
+            try {
+                return playerDatabase.getEquippedCosmetic(player, category.name());
+            } catch (SQLException exception) {
+                logDatabaseOperationFailure("load equipped cosmetic", exception);
+                return null;
+            }
+        }
+        return equippedCosmetics.getOrDefault(player, Collections.emptyMap()).get(category.name());
+    }
+
+    public synchronized CosmeticPurchaseResult purchaseCosmetic(
+            UUID player, CosmeticCatalog.Cosmetic cosmetic) {
+        if (getOwnedCosmetics(player).contains(cosmetic.id)) return CosmeticPurchaseResult.OWNED;
+        if (getCoins(player) < cosmetic.price) return CosmeticPurchaseResult.NOT_ENOUGH_COINS;
+
+        if (playerDatabase != null) {
+            try {
+                boolean purchased = playerDatabase.purchaseCosmetic(player, cosmetic.id,
+                        cosmetic.category.name(), cosmetic.price);
+                if (!purchased) {
+                    if (playerDatabase.getOwnedCosmetics(player).contains(cosmetic.id)) {
+                        return CosmeticPurchaseResult.OWNED;
+                    }
+                    return CosmeticPurchaseResult.NOT_ENOUGH_COINS;
+                }
+                coins.put(player, playerDatabase.getStats(player).coins);
+                ownedCosmetics.computeIfAbsent(player, ignored -> new HashSet<>()).add(cosmetic.id);
+                return CosmeticPurchaseResult.PURCHASED;
+            } catch (SQLException exception) {
+                logDatabaseOperationFailure("purchase cosmetic", exception);
+                return CosmeticPurchaseResult.FAILED;
+            }
+        }
+
+        long previousBalance = getCoins(player);
+        coins.put(player, previousBalance - cosmetic.price);
+        if (!saveLocalCoinBalance(player, previousBalance - cosmetic.price)) {
+            coins.put(player, previousBalance);
+            saveLocalCoinBalance(player, previousBalance);
+            return CosmeticPurchaseResult.FAILED;
+        }
+        ownedCosmetics.computeIfAbsent(player, ignored -> new HashSet<>()).add(cosmetic.id);
+        if (!saveCosmetics()) {
+            ownedCosmetics.get(player).remove(cosmetic.id);
+            coins.put(player, previousBalance);
+            if (!saveLocalCoinBalance(player, previousBalance)) {
+                getLogger().severe("Could not roll back coin balance after cosmetic purchase failed for " + player + ".");
+            }
+            return CosmeticPurchaseResult.FAILED;
+        }
+        return CosmeticPurchaseResult.PURCHASED;
+    }
+
+    public synchronized boolean equipCosmetic(UUID player, CosmeticCatalog.Cosmetic cosmetic) {
+        if (!getOwnedCosmetics(player).contains(cosmetic.id)) return false;
+        if (playerDatabase != null) {
+            try {
+                boolean equipped = playerDatabase.equipCosmetic(player, cosmetic.id, cosmetic.category.name());
+                if (equipped) {
+                    equippedCosmetics.computeIfAbsent(player, ignored -> new HashMap<>())
+                            .put(cosmetic.category.name(), cosmetic.id);
+                }
+                return equipped;
+            } catch (SQLException exception) {
+                logDatabaseOperationFailure("equip cosmetic", exception);
+                return false;
+            }
+        }
+
+        Map<String, String> equipped = equippedCosmetics.computeIfAbsent(player, ignored -> new HashMap<>());
+        String previous = equipped.put(cosmetic.category.name(), cosmetic.id);
+        if (saveCosmetics()) return true;
+        if (previous == null) equipped.remove(cosmetic.category.name());
+        else equipped.put(cosmetic.category.name(), previous);
+        saveCosmetics();
+        return false;
+    }
+
+    public synchronized boolean unequipCosmetic(UUID player, CosmeticCatalog.Category category) {
+        if (playerDatabase != null) {
+            try {
+                playerDatabase.unequipCosmetic(player, category.name());
+                equippedCosmetics.computeIfAbsent(player, ignored -> new HashMap<>()).remove(category.name());
+                return true;
+            } catch (SQLException exception) {
+                logDatabaseOperationFailure("unequip cosmetic", exception);
+                return false;
+            }
+        }
+
+        Map<String, String> equipped = equippedCosmetics.computeIfAbsent(player, ignored -> new HashMap<>());
+        String previous = equipped.remove(category.name());
+        if (saveCosmetics()) return true;
+        if (previous != null) equipped.put(category.name(), previous);
+        saveCosmetics();
+        return false;
+    }
+
+    private boolean saveLocalCoinBalance(UUID player, long balance) {
+        if (coinsYaml == null) return false;
+        coinsYaml.set("coins." + player, balance);
+        try {
+            coinsYaml.save(coinsFile);
+            return true;
+        } catch (IOException exception) {
+            getLogger().log(java.util.logging.Level.SEVERE, "Could not save cosmetic purchase coin balance.", exception);
+            return false;
+        }
+    }
+
+    private boolean saveCosmetics() {
+        if (cosmeticsYaml == null) return false;
+        cosmeticsYaml.set("players", null);
+        for (Map.Entry<UUID, Set<String>> entry : ownedCosmetics.entrySet()) {
+            cosmeticsYaml.set("players." + entry.getKey() + ".owned", new ArrayList<>(entry.getValue()));
+        }
+        for (Map.Entry<UUID, Map<String, String>> entry : equippedCosmetics.entrySet()) {
+            for (Map.Entry<String, String> cosmetic : entry.getValue().entrySet()) {
+                cosmeticsYaml.set("players." + entry.getKey() + ".equipped." + cosmetic.getKey(),
+                        cosmetic.getValue());
+            }
+        }
+        try {
+            cosmeticsYaml.save(cosmeticsFile);
+            return true;
+        } catch (IOException exception) {
+            getLogger().log(java.util.logging.Level.SEVERE, "Could not save cosmetic data.", exception);
+            return false;
+        }
+    }
+
+    private void loadCosmetics() {
+        ownedCosmetics.clear();
+        equippedCosmetics.clear();
+        if (cosmeticsYaml == null || !cosmeticsYaml.contains("players")) return;
+        for (String key : cosmeticsYaml.getConfigurationSection("players").getKeys(false)) {
+            try {
+                UUID player = UUID.fromString(key);
+                Set<String> owned = new HashSet<>();
+                for (String id : cosmeticsYaml.getStringList("players." + key + ".owned")) {
+                    if (CosmeticCatalog.get(id) != null) owned.add(id);
+                }
+                if (!owned.isEmpty()) ownedCosmetics.put(player, owned);
+                for (CosmeticCatalog.Category category : CosmeticCatalog.Category.values()) {
+                    String cosmeticId = cosmeticsYaml.getString(
+                            "players." + key + ".equipped." + category.name());
+                    CosmeticCatalog.Cosmetic cosmetic = CosmeticCatalog.get(cosmeticId);
+                    if (cosmetic != null && cosmetic.category == category && owned.contains(cosmeticId)) {
+                        equippedCosmetics.computeIfAbsent(player, ignored -> new HashMap<>())
+                                .put(category.name(), cosmeticId);
+                    }
+                }
+            } catch (IllegalArgumentException ignored) {
+            }
+        }
+    }
+
+    public void playKillCosmetic(UUID player, Location location) {
+        String cosmeticId = getEquippedCosmetic(player, CosmeticCatalog.Category.KILL_EFFECT);
+        CosmeticCatalog.Cosmetic cosmetic = CosmeticCatalog.get(cosmeticId);
+        if (cosmetic == null || cosmetic.particle == null || location.getWorld() == null) return;
+        location.getWorld().spawnParticle(cosmetic.particle, location.clone().add(0, 0.6, 0),
+                24, 0.45, 0.55, 0.45, 0.1);
+    }
+
+    public void playMaceSmashCosmetic(UUID player, Location location) {
+        String cosmeticId = getEquippedCosmetic(player, CosmeticCatalog.Category.MACE_SMASH_EFFECT);
+        CosmeticCatalog.Cosmetic cosmetic = CosmeticCatalog.get(cosmeticId);
+        if (cosmetic == null || cosmetic.particle == null || location.getWorld() == null) return;
+        Location effectLocation = location.clone().add(0, 0.3, 0);
+        location.getWorld().spawnParticle(cosmetic.particle, effectLocation,
+                32, 0.65, 0.25, 0.65, 0.08);
+        if (cosmetic.sound != null) {
+            location.getWorld().playSound(effectLocation, cosmetic.sound, 1.0f, 0.8f);
+        }
+    }
+
+    public void playCosmeticEmote(Player player, CosmeticCatalog.Cosmetic cosmetic) {
+        if (cosmetic.category != CosmeticCatalog.Category.EMOTE || cosmetic.emote == null) return;
+        Location effectLocation = player.getLocation();
+        switch (cosmetic.emote) {
+            case WAVE:
+                scheduleEmoteSwings(player, 4, false, 5L);
+                player.playSound(effectLocation, cosmetic.sound, 0.8f, 1.4f);
+                break;
+            case CHEER:
+                player.swingMainHand();
+                player.swingOffHand();
+                player.getWorld().spawnParticle(org.bukkit.Particle.VILLAGER_HAPPY,
+                        effectLocation.add(0, 1, 0), 24, 0.6, 0.7, 0.6, 0.05);
+                player.playSound(effectLocation, cosmetic.sound, 1.0f, 1.0f);
+                break;
+            case HEARTS:
+                player.getWorld().spawnParticle(cosmetic.particle,
+                        effectLocation.add(0, 1.2, 0), 12, 0.5, 0.5, 0.5, 0.02);
+                player.playSound(effectLocation, cosmetic.sound, 1.0f, 1.0f);
+                break;
+            case DANCE:
+                scheduleEmoteSwings(player, 8, true, 4L);
+                player.getWorld().spawnParticle(cosmetic.particle,
+                        effectLocation.add(0, 1, 0), 18, 0.6, 0.8, 0.6, 0.03);
+                player.playSound(effectLocation, cosmetic.sound, 1.0f, 1.2f);
+                break;
+            case SHRUG:
+                player.swingOffHand();
+                player.swingMainHand();
+                player.getWorld().spawnParticle(cosmetic.particle,
+                        effectLocation.add(0, 1, 0), 12, 0.5, 0.4, 0.5, 0.02);
+                player.playSound(effectLocation, cosmetic.sound, 0.8f, 1.0f);
+                break;
+            case CLAP:
+                scheduleEmoteSwings(player, 6, true, 3L);
+                player.getWorld().spawnParticle(cosmetic.particle,
+                        effectLocation.add(0, 1, 0), 8, 0.35, 0.35, 0.35, 0.02);
+                player.playSound(effectLocation, cosmetic.sound, 0.9f, 1.0f);
+                break;
+            case LAUGH:
+                scheduleEmoteSwings(player, 2, false, 4L);
+                player.getWorld().spawnParticle(cosmetic.particle,
+                        effectLocation.add(0, 1, 0), 16, 0.45, 0.55, 0.45, 0.02);
+                player.playSound(effectLocation, cosmetic.sound, 0.8f, 1.1f);
+                break;
+            case SPARKLE:
+                player.getWorld().spawnParticle(cosmetic.particle,
+                        effectLocation.add(0, 1, 0), 28, 0.65, 0.8, 0.65, 0.03);
+                player.playSound(effectLocation, cosmetic.sound, 1.0f, 1.3f);
+                break;
+            case CRY:
+                player.getWorld().spawnParticle(cosmetic.particle,
+                        effectLocation.add(0, 1.2, 0), 20, 0.25, 0.25, 0.25, 0.02);
+                player.playSound(effectLocation, cosmetic.sound, 0.6f, 1.0f);
+                break;
+            case MAGIC:
+                player.swingMainHand();
+                player.getWorld().spawnParticle(cosmetic.particle,
+                        effectLocation.add(0, 1, 0), 32, 0.55, 0.75, 0.55, 0.02);
+                player.playSound(effectLocation, cosmetic.sound, 0.8f, 1.2f);
+                break;
+            case ANGRY:
+                scheduleEmoteSwings(player, 3, false, 4L);
+                player.getWorld().spawnParticle(cosmetic.particle,
+                        effectLocation.add(0, 1, 0), 16, 0.35, 0.5, 0.35, 0.01);
+                player.playSound(effectLocation, cosmetic.sound, 0.7f, 0.8f);
+                break;
+            case SPIN:
+                for (int step = 0; step < 8; step++) {
+                    final double angle = step * Math.PI / 4.0;
+                    Bukkit.getScheduler().runTaskLater(this, () -> {
+                        if (!player.isOnline()) return;
+                        Location particleLocation = player.getLocation().add(
+                                Math.cos(angle) * 0.7, 0.8, Math.sin(angle) * 0.7);
+                        player.getWorld().spawnParticle(cosmetic.particle, particleLocation,
+                                4, 0.1, 0.15, 0.1, 0.02);
+                    }, step * 2L);
+                }
+                player.playSound(effectLocation, cosmetic.sound, 0.8f, 1.2f);
+                break;
+            case FACEPALM:
+                player.swingMainHand();
+                player.getWorld().spawnParticle(cosmetic.particle,
+                        effectLocation.add(0, 1.5, 0), 16, 0.25, 0.2, 0.25, 0.02);
+                player.playSound(effectLocation, cosmetic.sound, 0.7f, 0.8f);
+                break;
+            case PORTAL:
+                player.getWorld().spawnParticle(cosmetic.particle,
+                        effectLocation.add(0, 1, 0), 36, 0.35, 0.75, 0.35, 0.1);
+                player.playSound(effectLocation, cosmetic.sound, 0.7f, 1.0f);
+                break;
+            case FANFARE:
+                player.swingMainHand();
+                player.swingOffHand();
+                player.getWorld().spawnParticle(cosmetic.particle,
+                        effectLocation.add(0, 1, 0), 30, 0.7, 0.8, 0.7, 0.05);
+                player.playSound(effectLocation, cosmetic.sound, 0.8f, 1.0f);
+                break;
+            case HIGH_FIVE:
+                player.swingMainHand();
+                player.swingOffHand();
+                player.getWorld().spawnParticle(cosmetic.particle,
+                        effectLocation.add(0, 1.3, 0), 12, 0.3, 0.2, 0.3, 0.02);
+                player.playSound(effectLocation, cosmetic.sound, 0.9f, 1.4f);
+                break;
+            case MEDITATE:
+                player.getWorld().spawnParticle(cosmetic.particle,
+                        effectLocation.add(0, 1, 0), 24, 0.5, 0.75, 0.5, 0.05);
+                player.playSound(effectLocation, cosmetic.sound, 0.8f, 1.0f);
+                break;
+        }
+    }
+
+    private void scheduleEmoteSwings(Player player, int count, boolean alternateHands, long intervalTicks) {
+        for (int swing = 0; swing < count; swing++) {
+            boolean mainHand = !alternateHands || swing % 2 == 0;
+            Bukkit.getScheduler().runTaskLater(this, () -> {
+                if (!player.isOnline()) return;
+                if (mainHand) player.swingMainHand();
+                else player.swingOffHand();
+            }, swing * intervalTicks);
+        }
+    }
+
+    public enum BattlePassClaimResult {
+        CLAIMED, LOCKED, ALREADY_CLAIMED, NO_REWARD, FAILED
+    }
+
+    public int getBattlePassPoints(UUID player) {
+        if (playerDatabase != null) {
+            try {
+                int points = playerDatabase.getBattlePassPoints(player);
+                battlePassPoints.put(player, points);
+                return points;
+            } catch (SQLException exception) {
+                logDatabaseOperationFailure("read battle pass progress", exception);
+                return battlePassPoints.getOrDefault(player, 0);
+            }
+        }
+        return battlePassPoints.getOrDefault(player, 0);
+    }
+
+    public int getBattlePassLevel(UUID player) {
+        return BattlePass.getLevel(getBattlePassPoints(player));
+    }
+
+    public void addBattlePassPoints(UUID player, int amount) {
+        if (amount <= 0) return;
+        int previousPoints = getBattlePassPoints(player);
+        if (BattlePass.getLevel(previousPoints) >= BattlePass.MAX_LEVEL) return;
+
+        int updatedPoints;
+        if (playerDatabase != null) {
+            try {
+                updatedPoints = playerDatabase.addBattlePassPoints(player, amount);
+            } catch (SQLException exception) {
+                logDatabaseOperationFailure("update battle pass progress", exception);
+                Player onlinePlayer = Bukkit.getPlayer(player);
+                if (onlinePlayer != null) onlinePlayer.sendMessage("§cYour battle pass points could not be saved.");
+                return;
+            }
+        } else {
+            updatedPoints = (int) Math.min(BattlePass.maximumPoints(), (long) previousPoints + amount);
+            battlePassPoints.put(player, updatedPoints);
+            if (!saveBattlePassData()) {
+                battlePassPoints.put(player, previousPoints);
+                Player onlinePlayer = Bukkit.getPlayer(player);
+                if (onlinePlayer != null) onlinePlayer.sendMessage("§cYour battle pass points could not be saved.");
+                return;
+            }
+        }
+        battlePassPoints.put(player, updatedPoints);
+        int previousLevel = BattlePass.getLevel(previousPoints);
+        int updatedLevel = BattlePass.getLevel(updatedPoints);
+        Player onlinePlayer = Bukkit.getPlayer(player);
+        if (onlinePlayer != null && updatedLevel > previousLevel) {
+            onlinePlayer.sendMessage("§6§lBattle Pass level up! §eYou reached level " + updatedLevel + ".");
+        }
+    }
+
+    public BattlePassClaimResult claimBattlePassReward(UUID player, int level) {
+        BattlePass.Reward reward = BattlePass.getReward(level);
+        if (reward == null) return BattlePassClaimResult.NO_REWARD;
+        if (level > getBattlePassLevel(player)) return BattlePassClaimResult.LOCKED;
+        if (hasClaimedBattlePassReward(player, level)) return BattlePassClaimResult.ALREADY_CLAIMED;
+
+        if (playerDatabase != null) {
+            try {
+                if (!playerDatabase.claimBattlePassReward(player, level, reward)) {
+                    if (playerDatabase.hasClaimedBattlePassReward(player, level)) {
+                        return BattlePassClaimResult.ALREADY_CLAIMED;
+                    }
+                    return BattlePassClaimResult.LOCKED;
+                }
+                claimedBattlePassLevels.computeIfAbsent(player, ignored -> new HashSet<>()).add(level);
+                if (reward.type == BattlePass.RewardType.KIT) {
+                    ownedKits.computeIfAbsent(player, ignored -> new HashSet<>()).add(reward.id);
+                } else if (reward.type == BattlePass.RewardType.COSMETIC) {
+                    ownedCosmetics.computeIfAbsent(player, ignored -> new HashSet<>()).add(reward.id);
+                }
+                coins.put(player, playerDatabase.getStats(player).coins);
+                return BattlePassClaimResult.CLAIMED;
+            } catch (SQLException exception) {
+                logDatabaseOperationFailure("claim battle pass reward", exception);
+                return BattlePassClaimResult.FAILED;
+            }
+        }
+
+        return claimLocalBattlePassReward(player, reward);
+    }
+
+    private BattlePassClaimResult claimLocalBattlePassReward(UUID player, BattlePass.Reward reward) {
+        String oldCoinsYaml = coinsYaml.saveToString();
+        String oldKitsYaml = kitsYaml.saveToString();
+        String oldCosmeticsYaml = cosmeticsYaml.saveToString();
+        String oldBattlePassYaml = battlePassYaml.saveToString();
+        long oldCoins = getCoins(player);
+        Set<String> oldKits = new HashSet<>(ownedKits.getOrDefault(player, Collections.emptySet()));
+        Set<String> oldCosmetics = new HashSet<>(ownedCosmetics.getOrDefault(player, Collections.emptySet()));
+        Set<Integer> oldClaims = new HashSet<>(
+                claimedBattlePassLevels.getOrDefault(player, Collections.emptySet()));
+
+        long coinReward = 0;
+        switch (reward.type) {
+            case COINS:
+                coinReward = reward.amount;
+                break;
+            case KIT:
+                if (oldKits.contains(reward.id)) coinReward = 250;
+                else {
+                    oldKits.add(reward.id);
+                    ownedKits.put(player, oldKits);
+                    kitsYaml.set("owned." + player, new ArrayList<>(oldKits));
+                }
+                break;
+            case COSMETIC:
+                if (oldCosmetics.contains(reward.id)) coinReward = 250;
+                else {
+                    oldCosmetics.add(reward.id);
+                    ownedCosmetics.put(player, oldCosmetics);
+                    cosmeticsYaml.set("players." + player + ".owned", new ArrayList<>(oldCosmetics));
+                }
+                break;
+        }
+
+        if (coinReward > 0) {
+            long updatedCoins = oldCoins + coinReward;
+            coins.put(player, updatedCoins);
+            coinsYaml.set("coins." + player, updatedCoins);
+        }
+        claimedBattlePassLevels.computeIfAbsent(player, ignored -> new HashSet<>()).add(reward.level);
+        persistBattlePassPlayer(player);
+
+        try {
+            if (coinReward > 0) coinsYaml.save(coinsFile);
+            if (reward.type == BattlePass.RewardType.KIT && coinReward == 0) kitsYaml.save(kitsFile);
+            if (reward.type == BattlePass.RewardType.COSMETIC && coinReward == 0) cosmeticsYaml.save(cosmeticsFile);
+            battlePassYaml.save(battlePassFile);
+            return BattlePassClaimResult.CLAIMED;
+        } catch (IOException exception) {
+            restoreYamlSnapshot(coinsYaml, coinsFile, oldCoinsYaml);
+            restoreYamlSnapshot(kitsYaml, kitsFile, oldKitsYaml);
+            restoreYamlSnapshot(cosmeticsYaml, cosmeticsFile, oldCosmeticsYaml);
+            restoreYamlSnapshot(battlePassYaml, battlePassFile, oldBattlePassYaml);
+            if (oldCoins == 0) coins.remove(player);
+            else coins.put(player, oldCoins);
+            if (oldKits.isEmpty()) ownedKits.remove(player);
+            else ownedKits.put(player, oldKits);
+            if (oldCosmetics.isEmpty()) ownedCosmetics.remove(player);
+            else ownedCosmetics.put(player, oldCosmetics);
+            if (oldClaims.isEmpty()) claimedBattlePassLevels.remove(player);
+            else claimedBattlePassLevels.put(player, oldClaims);
+            getLogger().log(java.util.logging.Level.SEVERE, "Could not save battle pass reward claim.", exception);
+            return BattlePassClaimResult.FAILED;
+        }
+    }
+
+    public boolean hasClaimedBattlePassReward(UUID player, int level) {
+        if (playerDatabase != null) {
+            try {
+                return playerDatabase.hasClaimedBattlePassReward(player, level);
+            } catch (SQLException exception) {
+                logDatabaseOperationFailure("check battle pass reward claim", exception);
+                return claimedBattlePassLevels.getOrDefault(player, Collections.emptySet()).contains(level);
+            }
+        }
+        return claimedBattlePassLevels.getOrDefault(player, Collections.emptySet()).contains(level);
+    }
+
+    private void persistBattlePassPlayer(UUID player) {
+        battlePassYaml.set("players." + player + ".points", battlePassPoints.getOrDefault(player, 0));
+        battlePassYaml.set("players." + player + ".claimed",
+                new ArrayList<>(claimedBattlePassLevels.getOrDefault(player, Collections.emptySet())));
+    }
+
+    private boolean saveBattlePassData() {
+        battlePassYaml.set("players", null);
+        Set<UUID> players = new HashSet<>(battlePassPoints.keySet());
+        players.addAll(claimedBattlePassLevels.keySet());
+        for (UUID player : players) persistBattlePassPlayer(player);
+        try {
+            battlePassYaml.save(battlePassFile);
+            return true;
+        } catch (IOException exception) {
+            getLogger().log(java.util.logging.Level.SEVERE, "Could not save battle pass progress.", exception);
+            return false;
+        }
+    }
+
+    private void restoreYamlSnapshot(YamlConfiguration yaml, File file, String snapshot) {
+        try {
+            yaml.loadFromString(snapshot);
+            yaml.save(file);
+        } catch (org.bukkit.configuration.InvalidConfigurationException | IOException exception) {
+            getLogger().log(java.util.logging.Level.SEVERE,
+                    "Could not restore a YAML file after a battle pass save failure.", exception);
+        }
+    }
+
+    public synchronized boolean startNextSeason() {
+        if (lobbies.values().stream().anyMatch(Lobby::isActiveGame)) return false;
+        if (playerDatabase != null) {
+            try {
+                playerDatabase.resetNextSeason();
+            } catch (SQLException exception) {
+                logDatabaseOperationFailure("reset season data", exception);
+                return false;
+            }
+        }
+
+        eloYaml.set("elo", null);
+        eloYaml.set("elo-range-version", 1);
+        coinsYaml.set("coins", null);
+        kitsYaml.set("owned", null);
+        cosmeticsYaml.set("players", null);
+        battlePassYaml.set("players", null);
+        boolean saved = saveSeasonFile(eloYaml, eloFile)
+                & saveSeasonFile(coinsYaml, coinsFile)
+                & saveSeasonFile(kitsYaml, kitsFile)
+                & saveSeasonFile(cosmeticsYaml, cosmeticsFile)
+                & saveSeasonFile(battlePassYaml, battlePassFile);
+
+        elo.clear();
+        coins.clear();
+        ownedKits.clear();
+        ownedCosmetics.clear();
+        equippedCosmetics.clear();
+        battlePassPoints.clear();
+        claimedBattlePassLevels.clear();
+        pendingKits.clear();
+        return saved;
+    }
+
+    private boolean saveSeasonFile(YamlConfiguration yaml, File file) {
+        try {
+            yaml.save(file);
+            return true;
+        } catch (IOException exception) {
+            getLogger().log(java.util.logging.Level.SEVERE,
+                    "Could not save season reset data to " + file.getName() + ".", exception);
+            return false;
+        }
+    }
+
+    public void sendVictoryCosmetic(Player player) {
+        String cosmeticId = getEquippedCosmetic(player.getUniqueId(), CosmeticCatalog.Category.VICTORY_TITLE);
+        CosmeticCatalog.Cosmetic cosmetic = CosmeticCatalog.get(cosmeticId);
+        String title = cosmetic == null || cosmetic.title == null ? "§a§lYOU WON" : cosmetic.title;
+        player.sendTitle(title, "", 0, 100, 10);
     }
 
     private void addCustomRecipes() {
@@ -789,16 +1440,68 @@ public class HoplitePlugin extends JavaPlugin {
         coinsFile = new File(getDataFolder(), "coins.yml");
         kitsFile = new File(getDataFolder(), "kits.yml");
         questsFile = new File(getDataFolder(), "quests.yml");
+        cosmeticsFile = new File(getDataFolder(), "cosmetics.yml");
+        battlePassFile = new File(getDataFolder(), "battlepass.yml");
         try {
             if (!eloFile.exists()) eloFile.createNewFile();
             if (!coinsFile.exists()) coinsFile.createNewFile();
             if (!kitsFile.exists()) kitsFile.createNewFile();
             if (!questsFile.exists()) questsFile.createNewFile();
+            if (!cosmeticsFile.exists()) cosmeticsFile.createNewFile();
+            if (!battlePassFile.exists()) battlePassFile.createNewFile();
         } catch (IOException ignored) {}
         eloYaml = YamlConfiguration.loadConfiguration(eloFile);
+        migrateLegacyEloFile();
         coinsYaml = YamlConfiguration.loadConfiguration(coinsFile);
         kitsYaml = YamlConfiguration.loadConfiguration(kitsFile);
         questsYaml = YamlConfiguration.loadConfiguration(questsFile);
+        cosmeticsYaml = YamlConfiguration.loadConfiguration(cosmeticsFile);
+        battlePassYaml = YamlConfiguration.loadConfiguration(battlePassFile);
+    }
+
+    private void loadBattlePassData() {
+        battlePassPoints.clear();
+        claimedBattlePassLevels.clear();
+        if (battlePassYaml == null || !battlePassYaml.isConfigurationSection("players")) return;
+        for (String key : battlePassYaml.getConfigurationSection("players").getKeys(false)) {
+            try {
+                UUID player = UUID.fromString(key);
+                int points = Math.max(0, Math.min(BattlePass.maximumPoints(),
+                        battlePassYaml.getInt("players." + key + ".points", 0)));
+                if (points > 0) battlePassPoints.put(player, points);
+                Set<Integer> claimed = new HashSet<>();
+                for (int level : battlePassYaml.getIntegerList("players." + key + ".claimed")) {
+                    if (BattlePass.getReward(level) != null) claimed.add(level);
+                }
+                if (!claimed.isEmpty()) claimedBattlePassLevels.put(player, claimed);
+            } catch (IllegalArgumentException ignored) {
+            }
+        }
+    }
+
+    private void migrateLegacyEloFile() {
+        if (eloYaml.getInt("elo-range-version", 0) >= 1) return;
+
+        Map<String, Object> previousRatings = new HashMap<>();
+        if (eloYaml.isConfigurationSection("elo")) {
+            for (String key : eloYaml.getConfigurationSection("elo").getKeys(false)) {
+                String path = "elo." + key;
+                previousRatings.put(path, eloYaml.get(path));
+                eloYaml.set(path, EloRank.rescaleLegacy(eloYaml.getInt(path, EloRank.DEFAULT_RATING)));
+            }
+        }
+        Object previousVersion = eloYaml.get("elo-range-version");
+        eloYaml.set("elo-range-version", 1);
+        try {
+            eloYaml.save(eloFile);
+        } catch (IOException exception) {
+            for (Map.Entry<String, Object> entry : previousRatings.entrySet()) {
+                eloYaml.set(entry.getKey(), entry.getValue());
+            }
+            eloYaml.set("elo-range-version", previousVersion);
+            getLogger().log(java.util.logging.Level.SEVERE,
+                    "Could not migrate saved ELO ratings to the 500-4,000 range.", exception);
+        }
     }
 
     private void loadKits() {

@@ -11,6 +11,21 @@ commands:
     description: "Alias for /queue"
   leaveq:
     description: "Leave the current queue or lobby"
+  hoplitesetspawn:
+    description: "Set the spawn location used when leaving a queue or match"
+  lobbycenter:
+    description: "Set the center used by a queue lobby"
+    permission: hoplite.lobbycenter
+  teamchat:
+    description: "Toggle private duo team chat during a match"
+  broadcast:
+    description: "Announce that a player is live on YouTube or Twitch"
+    permission: hoplite.broadcast
+  party:
+    description: "Create and manage a party"
+  hoplitereload:
+    description: "Reload Hoplite configuration"
+    permission: hoplite.reload
   elo:
     description: "See your current ELO rating"
   eloleader:
@@ -21,5 +36,36 @@ commands:
     description: "Display the coin leaderboard (top 10)"
   coingive:
     description: "Give coins to another player"
+  quests:
+    description: "View quests and their coin rewards"
+  cosmetics:
+    description: "Open the cosmetics shop"
+  emote:
+    description: "Perform an owned emote"
+  battleroyale:
+    description: "Open the 50-level Battle Pass"
+    aliases: [br]
+  hoplitenextseason:
+    description: "Start a new season and reset seasonal player progress"
+    permission: hoplite.season
   k:
     description: "Open the kits menu to purchase kits"
+permissions:
+  hoplite.reload:
+    description: "Reload Hoplite configuration"
+    default: op
+  hoplite.lobbycenter:
+    description: "Set queue lobby centers"
+    default: op
+  hoplite.kit.admin:
+    description: "Create kits and edit kit prices"
+    default: op
+  hoplite.season:
+    description: "Start the next Hoplite season"
+    default: op
+  hoplite.broadcast:
+    description: "Broadcast a live stream announcement"
+    default: op
+  hoplite.party.broadcast:
+    description: "Broadcast a party announcement"
+    default: op
