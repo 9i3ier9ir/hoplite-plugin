@@ -567,7 +567,7 @@ public class HopliteCommand implements CommandExecutor {
             }
         }
 
-        Inventory inventory = Bukkit.createInventory(null, 36, "§d§lCosmetics");
+        Inventory inventory = Bukkit.createInventory(null, 54, "§d§lCosmetics");
         ItemStack balance = new ItemStack(Material.NETHER_STAR);
         ItemMeta balanceMeta = balance.getItemMeta();
         int elo = plugin.getElo(playerId);

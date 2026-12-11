@@ -585,7 +585,8 @@ public class HoplitePlugin extends JavaPlugin {
             }
         }
         int current = getElo(player);
-        int updated = EloRank.clamp(current + delta);
+        int updated = (int) Math.max(EloRank.MIN_RATING,
+                Math.min(Integer.MAX_VALUE, (long) current + delta));
         elo.put(player, updated);
         if (eloYaml != null) {
             eloYaml.set("elo." + player.toString(), updated);
